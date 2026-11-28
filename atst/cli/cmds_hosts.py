@@ -331,10 +331,25 @@ def _cmd_serve(args: Any) -> int:
         app = create_runtime_app()
         uvicorn.run(app, host=host, port=port)
         return 0  # pragma: no cover —— uvicorn.run 阻塞至退出
-    return _serve_http_and_ws(host=host, port=port)
+    return _serve_http_and_ws(
+        host=host,
+        port=port,
+        ws_port=int(getattr(args, "ws_port", 8765)),
+        ws_token=getattr(args, "ws_token", None),
+        ws_tls_cert=getattr(args, "ws_tls_cert", None),
+        ws_tls_key=getattr(args, "ws_tls_key", None),
+    )
 
 
-def _serve_http_and_ws(*, host: str, port: int) -> int:
+def _serve_http_and_ws(
+    *,
+    host: str,
+    port: int,
+    ws_port: int = 8765,
+    ws_token: str | None = None,
+    ws_tls_cert: str | None = None,
+    ws_tls_key: str | None = None,
+) -> int:
     """同时拉起 HTTP 与 WS 两个面（``atst serve --ws`` 的实现体）。
 
     同一份 ``Client`` 同时交给 HTTP 的 ASGI 工厂与 WS 的 JSON-RPC handler；WS 的
@@ -342,6 +357,9 @@ def _serve_http_and_ws(*, host: str, port: int) -> int:
     uvicorn 的 ``Server.serve()`` 与 ``websockets`` 的 server 并存：HTTP 面由
     uvicorn 自己的信号处理收尾，WS 面随 ``async with`` 退出关闭，随后按所有权链关
     handler 与 Client——三者都归本函数所有，这两步 ``close()`` 是这条链唯一的落点。
+
+    P1-11：WS 端口独立可配（``--ws-port``），鉴权/TLS 可选且默认关闭。绑定到
+    非回环地址却没开鉴权/TLS 时打一条显著告警——默认关闭是兼容取舍，不是安全建议。
     """
     import asyncio
 
@@ -351,12 +369,29 @@ def _serve_http_and_ws(*, host: str, port: int) -> int:
     from ..server.runtime_ws import RuntimeJsonRpcHandler
     from ..server.runtime_ws_server import RuntimeWsConfig, serve_runtime_ws
 
+    loopback = {"127.0.0.1", "::1", "localhost"}
+    if host not in loopback and ws_token is None and not (ws_tls_cert and ws_tls_key):
+        print(
+            f"[警告] WS 面绑定在 {host}:{ws_port} 且未配置 --ws-token / --ws-tls-*："
+            "任何能访问该地址的客户端都可以直接调用行情接口。公网暴露请启用鉴权或 TLS。",
+            flush=True,
+        )
+
     client = Client()
     app = create_runtime_app(client=client)
 
     async def _run_both() -> None:
         handler = RuntimeJsonRpcHandler(client=client)
-        ws_server = await serve_runtime_ws(handler=handler, config=RuntimeWsConfig(host=host))
+        ws_server = await serve_runtime_ws(
+            handler=handler,
+            config=RuntimeWsConfig(
+                host=host,
+                port=ws_port,
+                token=ws_token,
+                ssl_certfile=ws_tls_cert,
+                ssl_keyfile=ws_tls_key,
+            ),
+        )
         http_server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="info"))
         try:
             async with ws_server:

@@ -286,8 +286,13 @@ def build_parser() -> argparse.ArgumentParser:
     serve_p.add_argument(
         "--ws",
         action="store_true",
-        help="同时拉起 WebSocket JSON-RPC 面（ws://<bind>:8765/v13/ws）；缺省仅 HTTP",
+        help="同时拉起 WebSocket JSON-RPC 面（ws://<bind>:<ws-port>/v13/ws）；缺省仅 HTTP",
     )
+    #: WS 运维面（P1-11）：端口与 HTTP 分开配置，鉴权/TLS 默认关闭以保持既有部署兼容。
+    serve_p.add_argument("--ws-port", type=int, default=8765, help="WS 监听端口（默认 8765）")
+    serve_p.add_argument("--ws-token", default=None, help="可选：WS 握手令牌（Bearer 或 ?token=）")
+    serve_p.add_argument("--ws-tls-cert", default=None, help="可选：WS TLS 证书（PEM）")
+    serve_p.add_argument("--ws-tls-key", default=None, help="可选：WS TLS 私钥（PEM）")
     serve_p.set_defaults(func=_cmd_serve)
 
     # --- feedback (migrated from cmds_hosts.py) ---

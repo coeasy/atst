@@ -13,6 +13,7 @@ import asyncio
 import contextlib
 import copy
 import threading
+import urllib.parse
 from dataclasses import dataclass
 from typing import Any
 
@@ -71,6 +72,43 @@ class RuntimeWsConfig:
     port: int = 8765
     path: str = "/v13/ws"
     max_size: int = 1_048_576
+    #: 可选鉴权（默认关闭，保持既有部署兼容）：非空时要求握手带
+    #: ``Authorization: Bearer <token>`` 或查询串 ``?token=<token>``。
+    token: str | None = None
+    #: 可选 TLS（默认关闭）：证书与私钥**同时**给出才启用 ``wss://``；
+    #: 只给一个视为配置错误，当场拒绝而不是悄悄退回明文。
+    ssl_certfile: str | None = None
+    ssl_keyfile: str | None = None
+
+    def __post_init__(self) -> None:
+        if bool(self.ssl_certfile) != bool(self.ssl_keyfile):
+            raise ValueError("WebSocket TLS 需要证书与私钥同时提供（ssl_certfile / ssl_keyfile）")
+        if self.token is not None and not str(self.token).strip():
+            raise ValueError("WebSocket token 不能是空串；不需要鉴权请保持 None")
+
+    @property
+    def tls_enabled(self) -> bool:
+        return bool(self.ssl_certfile and self.ssl_keyfile)
+
+
+def _request_parts(websocket: Any) -> tuple[str, dict[str, str]]:
+    """取握手的路径与请求头（``websockets`` 新老 API 都容忍）。"""
+    request = getattr(websocket, "request", None)
+    raw_path = str(getattr(request, "path", "") or "")
+    headers_obj = getattr(request, "headers", None)
+    headers: dict[str, str] = {}
+    if headers_obj is not None:
+        with contextlib.suppress(Exception):
+            headers = {str(k).lower(): str(v) for k, v in headers_obj.items()}
+    return raw_path, headers
+
+
+def _is_authorized(raw_path: str, headers: dict[str, str], token: str) -> bool:
+    if headers.get("authorization", "") == f"Bearer {token}":
+        return True
+    query = urllib.parse.urlparse(raw_path).query
+    values = urllib.parse.parse_qs(query).get("token", [])
+    return bool(values) and values[0] == token
 
 
 async def serve_runtime_ws(
@@ -85,6 +123,9 @@ async def serve_runtime_ws(
     :meth:`RuntimeJsonRpcHandler.close`，那是这条所有权链唯一的落点（``__main__``
     宿主就是这么收尾的）。它释放的是自造内核的收尾责任，不是连接池：每次 JSON-RPC
     取数用的是即用即关的家族客户端，进程里没有跨调用留下的池。
+
+    安全选项默认关闭（``token=None`` / 无证书），保持既有部署兼容；一旦配置，
+    鉴权失败在握手阶段就以 1008 关闭，TLS 由 ``websockets`` 的 ``ssl=`` 承担。
     """
 
     try:
@@ -96,11 +137,21 @@ async def serve_runtime_ws(
     rpc = handler or RuntimeJsonRpcHandler()
     cfg = config or RuntimeWsConfig()
     canonical_path = cfg.path if cfg.path.startswith("/") else f"/{cfg.path}"
+    ssl_context = None
+    if cfg.tls_enabled:
+        import ssl
+
+        ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ssl_context.load_cert_chain(cfg.ssl_certfile, cfg.ssl_keyfile)  # type: ignore[arg-type]
 
     async def _connection(websocket: Any) -> None:
-        request_path = getattr(getattr(websocket, "request", None), "path", None)
+        raw_path, headers = _request_parts(websocket)
+        request_path = urllib.parse.urlparse(raw_path).path or raw_path
         if request_path is not None and request_path != canonical_path:
             await websocket.close(code=1008, reason="unsupported path")
+            return
+        if cfg.token is not None and not _is_authorized(raw_path, headers, cfg.token):
+            await websocket.close(code=1008, reason="unauthorized")
             return
         # 每条连接一份 handler：流式订阅表是连接私有的，不能让两条连接串台。
         # P0-6：传入 handler 的场景同样 per-connection 克隆（共享同一个 Client）——
@@ -139,6 +190,7 @@ async def serve_runtime_ws(
         cfg.host,
         cfg.port,
         max_size=cfg.max_size,
+        ssl=ssl_context,
     )
     if owns_handler:
         server.atst_handler = rpc
