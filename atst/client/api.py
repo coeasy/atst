@@ -646,7 +646,16 @@ class Client:
         provider: str = "tdx",
         currentness: str = "live",
     ) -> QueryResult[Any]:
-        return self.runtime.snapshot(symbol, provider=provider, currentness=currentness)
+        #: P1-7：统一走 ``self.execute``——``provider="auto"``（或配置缺省 auto）时
+        #: 与 quotes/bars 进入同一个候选编排；钉死 provider 时行为不变。
+        return self.execute(
+            QuerySpec.build(
+                "snapshot",
+                symbols=symbol,
+                provider=provider,
+                currentness=currentness,
+            )
+        )
 
     def minute(
         self,
@@ -665,10 +674,13 @@ class Client:
         ``eastmoney`` / ``baidu``。一格 = 一次 HTTP 请求、一只代码；上游反爬时抛
         :class:`AntiSpiderBlocked` 或 :class:`WebSourceError`，不会返回空序列冒充成功。
         """
-        return self.runtime.minute(
-            symbol,
-            provider=provider,
-            currentness=currentness,
+        return self.execute(
+            QuerySpec.build(
+                "minute",
+                symbols=symbol,
+                provider=provider,
+                currentness=currentness,
+            )
         )
 
     def trades(
@@ -690,12 +702,15 @@ class Client:
         对账 237/240（余下 3 桶为竞价并入）。Web Provider 为 ``tencent`` /
         ``baidu``。
         """
-        return self.runtime.trades(
-            symbol,
-            provider=provider,
-            start=start,
-            count=count,
-            currentness=currentness,
+        return self.execute(
+            QuerySpec.build(
+                "trades",
+                symbols=symbol,
+                provider=provider,
+                start=start,
+                count=count,
+                currentness=currentness,
+            )
         )
 
     def security_count(
@@ -705,10 +720,13 @@ class Client:
         provider: str = "tdx",
         currentness: str = "business",
     ) -> QueryResult[Any]:
-        return self.runtime.security_count(
-            market=market,
-            provider=provider,
-            currentness=currentness,
+        return self.execute(
+            QuerySpec.build(
+                "security_count",
+                provider=provider,
+                options={"market": market},
+                currentness=currentness,
+            )
         )
 
     def security_list(
@@ -726,11 +744,14 @@ class Client:
         provider/channel/capability）而不是返回空页；保留 API 面是为了参数校正后接回。
         可用判据与推导见 ``docs/providers/tdx.md`` 的 quotation 能力清单。
         """
-        return self.runtime.security_list(
-            market=market,
-            start=start,
-            provider=provider,
-            currentness=currentness,
+        return self.execute(
+            QuerySpec.build(
+                "security_list",
+                provider=provider,
+                start=start,
+                options={"market": market},
+                currentness=currentness,
+            )
         )
 
     def stream(

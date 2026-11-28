@@ -44,6 +44,11 @@ def _query_result(result: Any) -> dict[str, Any]:
     #: 时保持旧 wire 形状（键缺失，而不是 null），已有消费者不必面对一个恒 None 的字段。
     if provenance.upstream is not None:
         provenance_fields["upstream"] = provenance.upstream
+    #: P0-4（组合溯源）：子调用出处同样只在存在时下发——直连查询的 wire 形状不变。
+    #: ``hasattr`` 兜住测试里的轻量 provenance 替身（它们只实现 identity 三格）。
+    steps = provenance.steps if hasattr(provenance, "steps") else ()
+    if steps:
+        provenance_fields["steps"] = [item.to_dict() for item in steps]
     return {
         "data": jsonable(result.data),
         "meta": {

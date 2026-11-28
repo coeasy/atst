@@ -35,6 +35,7 @@ from .query import QueryPlan
 __all__ = [
     "ProvenanceKind",
     "Provenance",
+    "ProvenanceStep",
     "ResultMeta",
     "QueryResult",
     "ResultWarning",
@@ -57,6 +58,38 @@ class ProvenanceKind(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class ProvenanceStep:
+    """组合能力的一次子调用出处（``Provenance.steps`` 的元素）。
+
+    组合能力（``adjusted_bars`` / ``daily_enriched``）的最终数据由多次上游
+    查询拼成：原始 K 线一条腿、事件/估值另一条腿。外层 ``Provenance`` 只说得清
+    「这次组合是谁执行的」，说不清「每一腿实际落到哪个 Provider/上游」。
+    每个子调用记一格，顺序即调用顺序。
+    """
+
+    capability: str
+    provider: str
+    channel: str
+    upstream: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.capability or not self.provider or not self.channel:
+            raise ValueError("step capability/provider/channel must not be empty")
+        if self.upstream is not None and not str(self.upstream).strip():
+            raise ValueError("step upstream must not be empty")
+
+    def to_dict(self) -> dict[str, object]:
+        payload: dict[str, object] = {
+            "capability": self.capability,
+            "provider": self.provider,
+            "channel": self.channel,
+        }
+        if self.upstream is not None:
+            payload["upstream"] = self.upstream
+        return payload
+
+
+@dataclass(frozen=True, slots=True)
 class Provenance:
     provider: str
     channel: str
@@ -71,6 +104,9 @@ class Provenance:
     #: Provider 的结果必须能读出数据到底是谁给的。None 表示没有聚合转手，
     #: 出处与 provider 同源；wire 面在此情况下不下发该键（serialization.py）。
     upstream: str | None = None
+    #: P0-4（组合溯源）：组合能力的子调用出处，按调用顺序排列。单次直连查询
+    #: 恒为空元组——wire 面在空时不下发该键，旧消费者看到的形状不变。
+    steps: tuple[ProvenanceStep, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.provider or not self.channel or not self.capability:
@@ -85,6 +121,8 @@ class Provenance:
             raise ValueError("requested_provider must not be empty")
         if self.upstream is not None and not str(self.upstream).strip():
             raise ValueError("upstream must not be empty")
+        if any(not isinstance(item, ProvenanceStep) for item in self.steps):
+            raise ValueError("steps must contain ProvenanceStep instances")
 
     @classmethod
     def direct(
@@ -93,6 +131,7 @@ class Provenance:
         *,
         observed_at_ns: int | None = None,
         upstream: str | None = None,
+        steps: tuple[ProvenanceStep, ...] = (),
     ) -> Provenance:
         return cls(
             provider=plan.provider,
@@ -105,6 +144,7 @@ class Provenance:
             requested_provider=plan.requested_provider or plan.provider,
             fallback=False,
             upstream=upstream,
+            steps=steps,
         )
 
 

@@ -82,6 +82,7 @@ def test_provenance_field_order_is_pinned() -> None:
         "requested_provider",
         "fallback",
         "upstream",
+        "steps",
     ], f"出处形状（顺序敏感）变了：{names}"
 
 

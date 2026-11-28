@@ -445,9 +445,7 @@ class KlineSessionMixin:
         else:
             from ..errors import ValidationError
 
-            raise ValidationError(
-                f"history 无 source={source!r} 绑定（仅 'sina' / 'eastmoney'）"
-            )
+            raise ValidationError(f"history 无 source={source!r} 绑定（仅 'sina' / 'eastmoney'）")
         src: Any = _capability_adapter("history", provider=pid)(client=_shared_http())
         try:
             return src.fetch_bars(symbol, period=period, count=count, adjust=adjust)

@@ -69,16 +69,29 @@ def _adjusted_raw_bars(
     from ..domain.models import Bar
     from ..domain.symbol import split_symbol
     from ..query import QuerySpec
-    from ..reader import DayBarReader
 
     if period == "day" and executor.vipdoc_root:
         market, code = split_symbol(symbol)
         path = Path(executor.vipdoc_root) / market / "lday" / f"{market}{code}.day"
         if path.exists():
-            bars = DayBarReader().read(path, output="model")
-            end = max(0, len(bars) - start)
-            begin = max(0, end - count)
-            return list(bars[begin:end])
+            #: P0-4：本地直读过去是「隐形旁路」——不记出处、不过新鲜度判据。
+            #: 现在同样走 ``execute_subquery``（``local_vipdoc`` 绑定），于是
+            #: 它和网络腿一样留下 provenance step 与完整性告警。
+            local_rows = executor.execute_subquery(
+                QuerySpec.build(
+                    "bars",
+                    symbols=symbol,
+                    provider="local_vipdoc",
+                    period="day",
+                    count=count,
+                    start=start,
+                    currentness="historical",
+                    deadline_ms=max(1, int(timeout * 1000)),
+                )
+            ).data
+            return [
+                row if isinstance(row, Bar) else Bar.from_dict(row) for row in (local_rows or [])
+            ]
 
     spec = QuerySpec.build(
         "bars",
@@ -171,9 +184,23 @@ def _adjusted_events(executor, symbol: str, event_source: str, *, timeout: float
         )
 
     from ..domain.models import CapitalChange
+    from ..query import QuerySpec
 
-    with executor._client_session(executor._tdx_client(timeout)) as client:
-        raw = list(client.capital_changes(symbol))
+    #: P0-4：``event_source="tdx"`` 过去直接拿 executor 的私有 TdxClient 会话，
+    #: 绕开主内核（无健康反馈、无身份校验、无溯源、预算不继承）。现在走
+    #: ``execute_subquery``——与 eastmoney 那条腿完全同构，错误与告警也回到主链。
+    raw = list(
+        executor.execute_subquery(
+            QuerySpec.build(
+                "capital_changes",
+                symbols=symbol,
+                provider="tdx",
+                currentness="historical",
+                deadline_ms=max(1, int(timeout * 1000)),
+            )
+        ).data
+        or []
+    )
     #: ``TdxClient.capital_changes`` 已经返回 :class:`CapitalChange` 模型（解析行在
     #: 客户端里就转过了），而 :func:`to_capital_changes` 吃的是**解析行 dict**。
     #: 过去这里无条件套一层转换，于是 ``event_source="tdx"`` 每次都炸在

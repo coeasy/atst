@@ -63,3 +63,40 @@ def test_adjusted_bars_maps_adjust_to_method() -> None:
         Client.call = original  # type: ignore[method-assign]
     assert captured["capability"] == "adjusted_bars"
     assert captured["kwargs"]["method"] == "hfq"
+
+
+#: 六个核心便捷方法：``provider="auto"`` 必须进入同一个候选编排入口。
+_AUTO_ROUTES: tuple[tuple[str, tuple[object, ...]], ...] = (
+    ("quotes", ("sh600519",)),
+    ("bars", ("sh600519",)),
+    ("snapshot", ("sh600519",)),
+    ("minute", ("sh600519",)),
+    ("trades", ("sh600519",)),
+    ("security_count", ()),
+    ("security_list", ()),
+)
+
+
+def test_core_methods_share_the_auto_entry() -> None:
+    """P1-7：``auto`` 不是 quotes/bars 的专属语义。
+
+    这六个方法过去分两套实现：quotes/bars 走 ``Client.execute``（于是
+    ``provider='auto'`` 会遍历候选），snapshot/minute/trades/security_* 直接
+    委托 ``runtime.<method>``（``auto`` 被当成普通 provider 名）。判据钉住
+    「同名配置在任一方法上行为一致」。
+    """
+    client = Client()
+    seen: list[tuple[str, str | None]] = []
+    original = Client.execute
+
+    def spy(self: Client, spec: object) -> object:
+        seen.append((spec.capability, spec.provider))  # type: ignore[attr-defined]
+        return None
+
+    Client.execute = spy  # type: ignore[method-assign]
+    try:
+        for name, args in _AUTO_ROUTES:
+            getattr(client, name)(*args, provider="auto")
+    finally:
+        Client.execute = original  # type: ignore[method-assign]
+    assert seen == [(name, "auto") for name, _ in _AUTO_ROUTES]

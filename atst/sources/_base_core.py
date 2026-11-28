@@ -239,11 +239,7 @@ class BaseWebSource(_BaseRetryMixin):
             :attr:`deprecated_http_statuses`。
         """
         self._check_deprecated()
-        gone = (
-            self.deprecated_http_statuses
-            if deprecated_statuses is None
-            else deprecated_statuses
-        )
+        gone = self.deprecated_http_statuses if deprecated_statuses is None else deprecated_statuses
         n_retries = self.max_retries if retries is None else max(0, retries)
         last_exc: BaseException | None = None
         for attempt in range(n_retries + 1):

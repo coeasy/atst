@@ -17,7 +17,7 @@ from ..config import Config
 from ..diagnostics import EMPTY_EXPLAINED_CODES, WarningCode, record_warning, warning_sink
 from ..errors import InternalError, TdxError, TruncatedDataError, ValidationError
 from ..query import QueryPlan, QuerySpec
-from ..result import Provenance, QueryResult, ResultWarning
+from ..result import Provenance, ProvenanceStep, QueryResult, ResultWarning
 from .audit import audit_runtime
 from .bindings import (
     DEDICATED_CAPABILITIES,
@@ -213,6 +213,31 @@ class DirectProviderExecutor:
         #: Goods/Ex/Mac/F10 各自持有独立的族池；收口统一在 :meth:`close`。
         self._tdx_clients: dict[type[Any], Any] = {}
         self._clients_lock = threading.Lock()
+        #: P0-4（组合溯源）：每次外层执行一个「子调用出处」栈。用 thread-local
+        #: 而不是实例字段——同一 Client 可能被多线程共享，栈不能互相污染。
+        self._steps_local = threading.local()
+
+    # -- 子调用出处栈（P0-4）------------------------------------------------ #
+    def _steps_stack(self) -> list[list[ProvenanceStep]]:
+        stack: list[list[ProvenanceStep]] | None = getattr(self._steps_local, "stack", None)
+        if stack is None:
+            stack = []
+            self._steps_local.stack = stack
+        return stack
+
+    def _run_with_steps(self, fn: Any, plan: QueryPlan, steps: list[ProvenanceStep]) -> Any:
+        """执行一次 Provider 调用，并把这一层的子调用出处收集到 ``steps``。
+
+        嵌套调用（组合能力内部的子查询又走一次 ``execute``）各自持有独立的
+        ``steps``：内层先压栈、返回前弹栈，于是内层子查询的出处落进内层结果，
+        外层只记一条「我调过这个子查询」——每层都说得清自己的来源。
+        """
+        stack = self._steps_stack()
+        stack.append(steps)
+        try:
+            return fn(plan)
+        finally:
+            stack.pop()
 
     def attach_runtime(self, runtime: Any) -> None:
         """由 :class:`~atst.runtime.kernel.UnifiedRuntime` 在构造后回填自身句柄。"""
@@ -225,12 +250,39 @@ class DirectProviderExecutor:
         不进健康反馈、不经过溯源校验、每次新建 planner 丢掉配置缺省源、内层各自
         重置 5s deadline。现在统一从这里走主链；只有测试注入的无句柄执行器才
         退回旧的直执行形状。
+
+        P0-4：返回的是**完整** :class:`QueryResult`（含 ``meta`` / ``warnings`` /
+        ``provenance``），并把这一跳的出处追加到外层 ``Provenance.steps``、把内层
+        告警重新投进外层 sink——组合能力的结果因此说得清每条腿的来源与瑕疵。
         """
         if self._runtime_ref is not None:
-            return self._runtime_ref.execute(spec)
-        from ..query import QueryPlanner
+            result = self._runtime_ref.execute(spec)
+        else:
+            from ..query import QueryPlanner
 
-        return self.execute(QueryPlanner().compile(spec))
+            result = self.execute(QueryPlanner().compile(spec))
+        self._record_subquery(result)
+        return result
+
+    def _record_subquery(self, result: QueryResult[Any]) -> None:
+        """把一次子调用的出处与告警记到当前执行层。"""
+        stack = self._steps_stack()
+        if stack:
+            provenance = result.meta.provenance
+            step = ProvenanceStep(
+                capability=result.meta.capability,
+                provider=provenance.provider,
+                channel=provenance.channel,
+                upstream=provenance.upstream,
+            )
+            #: 分页/延伸窗口会对同一腿连打多次：相邻重复合并成一格，出处表
+            #: 记的是「用了哪些上游」，不是「翻了几页」。
+            if not stack[-1] or stack[-1][-1] != step:
+                stack[-1].append(step)
+        #: 内层在各自的 ``warning_sink()`` 里收集告警，外层看不到那份列表；
+        #: 这里按原顺序重投一遍（stderr=False：原文已在发射点告过一次）。
+        for item in result.meta.warnings:
+            record_warning(item.code, item.message, stderr=False)
 
     def execute(self, plan: QueryPlan) -> QueryResult[Any]:
         key = (plan.provider, plan.channel, plan.spec.capability)
@@ -264,13 +316,15 @@ class DirectProviderExecutor:
                 upstream = upstream_for(binding_for(*key)) or None
         #: 非法的 strict 必须在任何 I/O 之前拒绝，而不是等一次成功的查询再报错。
         strict = _strict_requested(plan)
+        #: P0-4：本层子调用出处（组合能力的每一条腿各记一格）。
+        steps: list[ProvenanceStep] = []
         #: 一次查询一份告警收集器：Provider 侧记录的任何数据完整性瑕疵都在这个块里
         #: 落进 ``collected``，随后随结果出发（F-45）。
         with warning_sink() as collected:
             #: currentness 的判据先于 I/O：无法证明的契约不该先用一次请求去换一条告警。
             verify_currentness(plan, strict=strict)
             try:
-                data = fn(plan)
+                data = self._run_with_steps(fn, plan, steps)
                 #: 空结果判据量的是 **Provider 原样返回的那一页**，因此必须先于日期区间
                 #: 裁剪——区间裁空有它自己的两条告警（``bars_range_uncovered`` /
                 #: ``bars_range_interior_empty``），在这里再报一次"0 根"就是重复记账。
@@ -323,7 +377,7 @@ class DirectProviderExecutor:
         return QueryResult.from_plan(
             data,
             plan=plan,
-            provenance=Provenance.direct(plan, upstream=upstream),
+            provenance=Provenance.direct(plan, upstream=upstream, steps=tuple(steps)),
             warnings=caveats,
         )
 

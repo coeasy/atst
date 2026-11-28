@@ -638,3 +638,82 @@ class TestDailyEnrichedEventSource:
         client = Client(runtime)
         with pytest.raises(ValidationError, match="event_source"):
             client.call("daily_enriched", "600519", count=1, adjust="hfq", event_source="akshare")
+
+
+# --------------------------------------------------------------------------- #
+# P0-4：组合子调用必须经过主内核，并留下出处与告警
+# --------------------------------------------------------------------------- #
+class TestComposedSubqueryTraceability:
+    """``adjusted_bars`` 的每一条腿都要走 ``execute_subquery``，且可追溯。"""
+
+    def _client(self, events: list[CapitalChange]) -> tuple[Client, Any, Any]:
+        runtime = UnifiedRuntime(vipdoc_root=None)
+        fake = _FakeTdx([_bar("2026-05-01", 9.0), _bar("2026-06-01", 10.0)], events)
+        runtime.executor._tdx_client = lambda _t: fake  # type: ignore[method-assign]
+        web = _WebStub(dividend_pages=[[]], rights_pages=[[]], valuation=[])
+        orig = runtime.executor.execute
+
+        def dispatch(plan: Any) -> Any:
+            if plan.spec.capability in {"dividend_history", "rights_issue", "valuation_history"}:
+                return web(plan)
+            return orig(plan)
+
+        runtime.executor.execute = dispatch  # type: ignore[method-assign]
+        return Client(runtime), web, fake
+
+    def test_tdx_event_leg_goes_through_execute_subquery(self) -> None:
+        events = [CapitalChange(code="600519", market=1, date="2024-06-19", dividend=10.0)]
+        client, _, _ = self._client(events)
+        ex = client.runtime.executor
+        seen: list[tuple[str, str]] = []
+        original = ex.execute_subquery
+
+        def spy(spec: Any) -> Any:
+            seen.append((spec.capability, spec.provider))
+            return original(spec)
+
+        ex.execute_subquery = spy  # type: ignore[method-assign]
+        out = ex._adjusted_events("sh600519", "tdx", timeout=5.0)
+        assert [item.date for item in out] == ["2024-06-19"]
+        #: 唯一入口：不再有私有 TdxClient 直调
+        assert seen == [("capital_changes", "tdx")]
+
+    def test_provenance_records_each_composed_leg(self) -> None:
+        events = [CapitalChange(code="600519", market=1, date="2024-06-19", dividend=10.0)]
+        client, _, _ = self._client(events)
+        result = client.adjusted_bars("sh600519", adjust="qfq", count=1, event_source="tdx")
+        steps = result.meta.provenance.steps
+        assert [(s.capability, s.provider) for s in steps] == [
+            ("bars", "tdx"),
+            ("capital_changes", "tdx"),
+        ]
+        #: wire 面在非空时下发
+        from atst.server.serialization import serialize_result
+
+        payload = serialize_result(result)["meta"]["provenance"]
+        assert [s["capability"] for s in payload["steps"]] == ["bars", "capital_changes"]
+
+    def test_inner_warning_reaches_the_outer_result(self) -> None:
+        """子查询的告警必须出现在外层 ``meta.warnings``，而不是只在子结果里。"""
+        from atst.diagnostics import ResultWarning, WarningCode
+        from atst.result import Provenance, QueryResult
+
+        events = [CapitalChange(code="600519", market=1, date="2024-06-19", dividend=10.0)]
+        client, _, _ = self._client(events)
+        ex = client.runtime.executor
+        original = ex.execute
+
+        def noisy(plan: Any) -> Any:
+            if plan.spec.capability == "dividend_history":
+                return QueryResult.from_plan(
+                    [],
+                    plan=plan,
+                    provenance=Provenance.direct(plan),
+                    warnings=(ResultWarning(WarningCode.BARS_EMPTY_FIRST_PAGE, "内层桩告警"),),
+                )
+            return original(plan)
+
+        ex.execute = noisy  # type: ignore[method-assign]
+        #: 走东财事件腿（dividend_history 是这条腿上的第一跳）
+        result = client.adjusted_bars("sh600519", adjust="qfq", count=1)
+        assert WarningCode.BARS_EMPTY_FIRST_PAGE in {w.code for w in result.meta.warnings}

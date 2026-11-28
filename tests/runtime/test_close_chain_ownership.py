@@ -101,6 +101,8 @@ def test_the_default_executor_only_holds_the_resident_pool_cache_between_calls()
         # P1-1：常驻族缓存与它的互斥锁。
         "_tdx_clients",
         "_clients_lock",
+        # P0-4：子调用出处栈（thread-local），只存 provenance step，不持连接。
+        "_steps_local",
     }
     assert executor._tdx_clients == {}, "构造期不得持有任何常驻客户端"
     assert callable(getattr(executor, "close", None))

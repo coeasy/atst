@@ -28,7 +28,13 @@ from typing import Any
 import pytest
 
 from atst.diagnostics import ResultWarning, WarningCode
-from atst.result import Provenance, ProvenanceKind, QueryResult, ResultMeta
+from atst.result import (
+    Provenance,
+    ProvenanceKind,
+    ProvenanceStep,
+    QueryResult,
+    ResultMeta,
+)
 from atst.server.serialization import serialize_result
 
 #: ``meta.provenance`` 里允许缺席的键：值已在 ``meta`` 一层给出，且构造期即断言相等。
@@ -64,6 +70,9 @@ def _result() -> QueryResult[list[dict[str, Any]]]:
         # P1-4：upstream 也是 provenance 的 wire 字段（聚合转手时下发），fixture
         # 给非空值让「每个字段都到 wire」的判据真正量到它。
         upstream="sina",
+        # P0-4：组合能力的子调用出处同样是 wire 字段（空时省略），fixture 给
+        # 非空值让判据真正量到它。
+        steps=(ProvenanceStep(capability="bars", provider="tdx", channel="quotation"),),
     )
     meta = ResultMeta(
         provider="tencent",
