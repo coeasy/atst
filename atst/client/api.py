@@ -830,7 +830,22 @@ class Client:
         return self.call("finance", symbol, **kwargs)
 
     def f10(self, symbol: str, filename: str = "", **kwargs: Any) -> QueryResult[Any]:
-        """F10 资料目录（TDX F10 协议族），一等公民入口。"""
+        """F10 单文件下载（TDX F10 协议族），一等公民入口。
+
+        ``filename`` 事实上**必填**：协议层把它编码成 GBK 定长字段，空串无法编码。
+        签名里保留 ``= ""`` 只是为了不改变公开形状，空串在**入口**当场拒绝——
+        否则错误会从 ``_encode_gbk_field`` 深处冒出来，带一句"filename 必须是非空
+        字符串"却没有 capability 上下文，读的人不知道这是接口契约还是自己的笔误。
+
+        目录清单不走这里（它不是文件下载）：低层入口是 ``TdxClient.catalog()``，
+        命令行是 ``atst f10 <symbol>``。远端 F10 内容分发自 2026-09 起已停，
+        即便给出文件名也可能拿到空正文（``DataError`` 会说明这一点）。
+        """
+        if not isinstance(filename, str) or not filename.strip():
+            raise ValidationError(
+                "f10 需要 filename（栏目文件名）；列目录请用 TdxClient.catalog() 或 `atst f10 <symbol>`",
+                context={"field": "filename", "capability": "f10"},
+            )
         return self.call("f10", symbol, filename=filename, **kwargs)
 
     def ex_bars(self, code: str, **kwargs: Any) -> QueryResult[Any]:
