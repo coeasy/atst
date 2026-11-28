@@ -146,14 +146,55 @@ def rows_to_bars(
 
 def warn_amount_all_zero(bars: list[Bar], symbol: str) -> None:
     """A5：整批 ``amount`` 恒为 0（区别于个别缺失）时一次性 UserWarning。"""
-    if bars and all(b.amount == 0.0 for b in bars):
+    warn_amount_unavailable(
+        bars,
+        symbol,
+        "腾讯",
+        all_zero_code=WarningCode.WEB_TENCENT_AMOUNT_ALL_ZERO,
+        hint="腾讯接口本周期不返回成交额字段",
+    )
+
+
+def warn_amount_unavailable(
+    bars: list[Bar],
+    symbol: str,
+    source_label: str,
+    *,
+    all_zero_code: WarningCode = WarningCode.WEB_AMOUNT_ALL_ZERO,
+    hint: str = "该源本周期不返回成交额字段",
+) -> None:
+    """``amount`` 不可用时**说破**，而不是让 0.0 冒充"零成交"（阶段 5 第 4 条）。
+
+    上游缺字段和上游真的报了 0 是两件事，落在这个包里却长得一模一样（都是 ``0.0``）。
+    调用方拿 ``amount == 0`` 去做均价/换手率会得到 ``inf`` 或静默的 0，而 wire 上
+    一个字都不会提示——这正是"伪造完整数据"。
+
+    两种形状分开报，因为处置不同：
+
+    * **整批全 0**：这个源这个周期根本不给成交额（实测新浪日线、腾讯日线都是）。
+      正确处置是换源或改用分线，不是逐行修补。用 ``all_zero_code`` 记，源自己的
+      告警码优先（腾讯有历史码，不能换名）。
+    * **部分行为 0**：只有这些行缺字段。它们不可当 0 参与计算，但整批仍有可用部分。
+    """
+    if not bars:
+        return
+    missing = [bar for bar in bars if bar.amount == 0.0]
+    if not missing:
+        return
+    if len(missing) == len(bars):
         record_warning(
-            WarningCode.WEB_TENCENT_AMOUNT_ALL_ZERO,
-            f"腾讯 K 线 {symbol} 共 {len(bars)} 条 amount 均为 0"
-            "（腾讯接口本周期不返回成交额字段），成交额不可用于计算，"
-            "请改用分线或换源",
+            all_zero_code,
+            f"{source_label} K 线 {symbol} 共 {len(bars)} 条 amount 均为 0"
+            f"（{hint}），成交额不可用于计算，请改用分线或换源",
             stacklevel=3,
         )
+        return
+    record_warning(
+        WarningCode.WEB_AMOUNT_PARTIALLY_MISSING,
+        f"{source_label} K 线 {symbol} 有 {len(missing)}/{len(bars)} 条 amount 为 0："
+        f"这些行的成交额是**缺失**（{hint}），不是真的零成交，不可当作 0 参与计算",
+        stacklevel=3,
+    )
 
 
 def fetch_bars_paged(

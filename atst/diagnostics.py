@@ -129,6 +129,15 @@ class WarningCode(str, Enum):
     WEB_TENCENT_BATCH_FAILED = "web_tencent_batch_failed"
     #: 腾讯 K 线整批 ``amount`` 恒为 0：该字段不可用于计算。
     WEB_TENCENT_AMOUNT_ALL_ZERO = "web_tencent_amount_all_zero"
+    #: 任一 Web 源的 K 线整批 ``amount`` 恒为 0：该源本周期不返回成交额字段。
+    #: 与 ``WEB_TENCENT_AMOUNT_ALL_ZERO`` 同义，只是不绑定具体源——新浪日线、
+    #: 腾讯 mkline 之外的周期都会走到这一条。之所以不干脆复用腾讯那条：
+    #: 告警码是调用方用来分流处置的标识，把"新浪也这样"写成"腾讯"是让读的人找错源。
+    WEB_AMOUNT_ALL_ZERO = "web_amount_all_zero"
+    #: Web 源的 K 线**部分**行 ``amount`` 为 0（其余行有值）：这些行的成交额是
+    #: **缺失**，不是真的零成交。整批全 0 有 ``WEB_AMOUNT_ALL_ZERO`` 管，个别行
+    #: 缺失此前一个字都不说——调用方拿 ``amount == 0`` 去算均价会得到 inf。
+    WEB_AMOUNT_PARTIALLY_MISSING = "web_amount_partially_missing"
     #: 东财报表在 ``max_pages`` 内未取尽。
     WEB_EASTMONEY_PAGE_LIMIT = "web_eastmoney_page_limit"
     #: 基金排行请求的 ``sort_column`` 不在本包声明的常用列词表里：请求原样发出，

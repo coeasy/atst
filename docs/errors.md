@@ -110,6 +110,8 @@ CLI 每张面（序列化后是 `{"code", "message"}`），同时以 `UserWarnin
 | `web_tencent_pages_missing` | 腾讯全市场**代码枚举**阶段某页失败即停：返回的是被截断的代码表，全市场不完整（与 `web_tencent_batch_failed` 分属枚举 / 批量两个阶段） | `atst/sources/tencent/adapters.py` |
 | `web_tencent_batch_failed` | 腾讯全市场单批重试后仍失败：结果不完整，缺的那批不会以空行占位 | `atst/sources/tencent/adapters.py` |
 | `web_tencent_amount_all_zero` | 腾讯 K 线整批 `amount` 恒为 0（该源本周期不返回成交额字段），该字段不可用于计算 | `atst/sources/_paginate.py` |
+| `web_amount_all_zero` | 任一 Web 源的 K 线整批 `amount` 恒为 0（新浪日线实测如此）：成交额字段不可用，0 不是"零成交"，不可参与计算；`strict=True` 时直接失败 | `atst/sources/_paginate.py` |
+| `web_amount_partially_missing` | Web 源 K 线**部分**行 `amount` 为 0（其余行有值）：这些行的成交额是缺失而非零成交，`amount==0` 直接参与均价/换手率计算会得到 `inf` | `atst/sources/_paginate.py` |
 | `web_eastmoney_page_limit` | 东财报表在 `max_pages` 内未取尽（最后一页仍满页），结果可能截断——含复权事件分页触顶 | `atst/sources/_corporate_financial.py`、`atst/runtime/composed.py`、`atst/sources/_session_research.py` |
 | `web_fund_sort_column_undeclared` | 基金排行请求的 `sort_column` 不在本包声明的常用列词表 `SORT_COLUMNS` 里：请求原样发出，服务端可能按自己的默认列返回 | `atst/sources/fund_rank.py` |
 | `currentness_unproven` | 声明的 `currentness` 要求当期数据，而本次 channel 给不出可判据的证据（本地文件）；`strict=True` 时它不是告警而是失败 | `atst/runtime/freshness.py` |

@@ -690,7 +690,12 @@ class MinuteKlineSource(BaseWebSource):
         # 港股/美股（若未来放开）直接为「股」不再缩放。
         # v9 Q4-1：行 → Bar 组装与按市场缩放上收至 _paginate（与 fqkline 共用；
         # with_amount=False：mkline 响应不含成交额字段，amount 恒 0.0）
-        return rows_to_bars(rows, symbol=symbol, with_amount=False)
+        bars = rows_to_bars(rows, symbol=symbol, with_amount=False)
+        #: 阶段 5 第 4 条：mkline 整批 amount 恒 0 是**已知的上游缺失**，不是零成交。
+        #: 与 fqkline 走同一条告警（腾讯专用码），因此 ``strict=True`` 会把它变成失败——
+        #: 这是对的：要求"无瑕疵"的调用方不该拿到一份成交额不可用的分钟线还被告知成功。
+        warn_amount_all_zero(bars, symbol)
+        return bars
 
     def parse(self, text: str, symbols: Sequence[str], **kwargs: Any) -> list[Bar]:
         return self.parse_bars(

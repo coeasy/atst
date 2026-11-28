@@ -28,6 +28,7 @@ from ...domain.calendar import day_like_datetime
 from ...domain.models import Bar, Level, Quote
 from ...errors import SourceDeprecated, WebSourceError
 from .._base_retry import _backoff_delay
+from .._paginate import warn_amount_unavailable
 from ..base import BaseWebSource, normalize_symbol, to_sina_symbol
 from ..base import num_f as _f
 from ..base import num_i as _i
@@ -698,9 +699,15 @@ class SinaHistoryKlineSource(BaseWebSource):
             count = SINA_KLINE_MAX
         self._check_deprecated()  # 深审 M13：下线检测前置（旧实现裸 get/post 绕过失败桶）
         url = self.build_url([sym], scale=scale, count=count)
-        return self.parse_bars(
+        bars = self.parse_bars(
             self._request_text(url, encoding="utf-8", err_msg="新浪历史 K 线请求失败")
         )
+        #: 阶段 5 第 4 条：新浪日线**不返回 amount**，解析出来是 0.0——与"真的零成交"
+        #: 同形。实测（2026-11-28）``bars('sh600519', provider='sina', period='day')``
+        #: 三根全 0 且此前零告警，调用方拿它算均价会得到 inf。这里如实说破：
+        #: 整批缺 → ``web_amount_all_zero``；个别行缺 → ``web_amount_partially_missing``。
+        warn_amount_unavailable(bars, sym, "新浪")
+        return bars
 
     def parse_bars(self, text: str) -> list[Bar]:
         try:
