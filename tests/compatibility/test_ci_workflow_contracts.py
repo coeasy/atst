@@ -391,7 +391,8 @@ def test_prerelease_detection_uses_pep440_not_tag_punctuation() -> None:
 
 def test_release_source_must_be_main_reachable_and_repasses_deterministic_gates() -> None:
     workflow = _workflow("wheels.yml")
-    source = workflow.split("  release-source:", 1)[1].split("  build-dist:", 1)[0]
+    source = workflow.split("  release-source:", 1)[1].split("  release-live-core:", 1)[0]
+    live = workflow.split("  release-live-core:", 1)[1].split("  build-dist:", 1)[0]
     build = workflow.split("  build-dist:", 1)[1].split("  smoke-install:", 1)[0]
 
     assert "fetch-depth: 0" in source
@@ -399,7 +400,13 @@ def test_release_source_must_be_main_reachable_and_repasses_deterministic_gates(
     assert 'git merge-base --is-ancestor "$GITHUB_SHA" origin/main' in source
     assert 'python -m pip install -e ".[all,dev]"' in source
     assert "run: make gates" in source
-    assert "needs: release-source" in build
+    #: 阶段 6「发布前」：同一个 release commit 上必须再跑一遍 live 核心矩阵，且
+    #: 用 strict-alive——发布不接受 NETWORK/OFFLINE 作为成功（诊断跑才允许宽松）。
+    assert "--strict-alive" in live, "发布 live 门禁退回了宽松口径：NETWORK/OFFLINE 会被当成功"
+    assert "tests/live/test_tdx_core_chain.py" in live
+    assert "tests/live/test_service_faces_live.py" in live
+    #: 打包必须等两道门都绿：确定性门禁 + live 核心矩阵。
+    assert "needs: [release-source, release-live-core]" in build
 
 
 def test_release_actions_are_immutable_sha_pinned() -> None:

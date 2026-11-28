@@ -553,6 +553,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--timeout", type=int, default=60, help="单条探针超时秒数")
     ap.add_argument("--out", default="", help="矩阵结果额外写 JSON 到该路径")
+    ap.add_argument(
+        "--strict-alive",
+        action="store_true",
+        help=(
+            "发布门禁模式：只有 OK 才算通过——NETWORK/OFFLINE/EMPTY 一律阻断"
+            "（诊断跑保持宽松，发布不接受'上游不回话'当成功）"
+        ),
+    )
     args = ap.parse_args(argv)
 
     results: list[Result] = []
@@ -608,6 +616,20 @@ def main(argv: list[str] | None = None) -> int:
         for r in fatal:
             print(f"  - {r.probe_id}: {r.detail}")
         return EXIT_BROKEN
+
+    if args.strict_alive:
+        #: 发布门禁用（阶段 6）：诊断跑可以把 NETWORK/OFFLINE 当作"环境/账本状态"放过，
+        #: 但一次**发布**不能用"上游今天不回话"或"这条能力其实早就不可用"来换绿。
+        #: ``EMPTY`` 同样算不通过——它只能说明"接口通了"，不能说明"数据还在"。
+        not_green = [r for r in results if r.status != "OK"]
+        if not_green:
+            print(
+                f"\n[strict-alive] {len(not_green)}/{len(results)} 条探针未拿到数据："
+                "发布门禁不接受 NETWORK/OFFLINE/EMPTY 作为成功。"
+            )
+            for r in not_green:
+                print(f"  - {r.probe_id}: {r.status} {r.detail}")
+            return EXIT_BROKEN
 
     network_only = [r for r in results if r.status == "NETWORK"]
     if network_only and len(network_only) == len(results):

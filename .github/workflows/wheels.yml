@@ -40,9 +40,47 @@ jobs:
       - name: Run deterministic merge gates on the exact release source
         run: make gates
 
+  release-live-core:
+    # 阶段 6「发布前」：对**同一个 release commit** 跑一遍 live 核心矩阵。
+    # 与 live-smoke.yml 的宽松策略刻意不同：诊断跑可以把 NETWORK/OFFLINE 当成
+    # "环境问题"放过，发布不能——`alive` 的能力今天取不到数就是不能发。
+    # 只跑核心链（7709 主链 + 四个服务面），不跑全量外部源：那些源的反爬波动
+    # 不属于"这次发布能不能上线"的判断范围。
+    name: Live core matrix on the exact release commit
+    needs: release-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.14'
+          cache: 'pip'
+      - name: Install package and canonical test dependencies
+        run: python -m pip install -e ".[all,dev]"
+      - name: Core live chain (7709 main chain + four service faces)
+        run: |
+          mkdir -p reports
+          python -m pytest tests/live/test_tdx_core_chain.py tests/live/test_service_faces_live.py \
+            -v --tb=short -m "network" --junitxml=reports/release-live-core.xml
+      - name: Interface matrix (strict-alive)
+        run: |
+          python scripts/verify_interfaces.py --mode core --strict-alive \
+            --out reports/release_interface_matrix.json
+      - name: Upload live core report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-live-core-${{ github.run_number }}
+          path: |
+            reports/release-live-core.xml
+            reports/release_interface_matrix.json
+          if-no-files-found: warn
+          retention-days: 30
+
   build-dist:
     name: Build canonical wheel + sdist
-    needs: release-source
+    needs: [release-source, release-live-core]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
