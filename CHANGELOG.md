@@ -9,6 +9,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 暂无。
 
+## [2.3.0] - 未发布（兼容重构批次）
+
+兼容重构批次（2026-11-28 现算审查 + 兼容方案）。**没有任何公开名称、签名或字段被删除**：
+本批次的全部改动要么是修复，要么是追加式字段/开关/命令。逐项落地状态与证据见
+`docs/PROJECT_REVIEW_AND_COMPATIBLE_REFACTOR.md`，迁移说明见 `docs/migration/v2_3.md`。
+
+> 版本号先落在 CHANGELOG 而不改 `__version__`：读者入口（README / quickstart）的
+> 「最新版本」口径必须跟着 PyPI 事实走，在真正打 tag 发布之前写 2.3.0 会是假话。
+
+### Added
+
+- **`Provenance.steps`**（阶段 2）：组合能力的每条子调用各记一格 `capability/provider/channel/upstream`，随结果上 wire；直连查询的 wire 形状不变（空元组不下发）。子查询的 warnings 同时汇入外层 `ResultMeta.warnings`。
+- **`web_amount_all_zero` / `web_amount_partially_missing`**（阶段 5）：Web 源 K 线 `amount` 缺失时如实说破——整批缺与个别行缺分开记，`strict=True` 下按既有口径升级为失败。此前新浪日线整批 `0.0` 零告警，调用方拿它算均价会得到 `inf`。
+- **WS 可选鉴权与 TLS**（阶段 5）：`RuntimeWsConfig` 新增 `token` / `ssl_certfile` / `ssl_keyfile`，**默认关闭**；`atst serve` 新增 `--ws-port` / `--ws-token` / `--ws-tls-cert` / `--ws-tls-key`。鉴权失败以 1008 关闭；证书只给一半在构造时 `ValueError`，不悄悄退回明文。
+- **`verify_interfaces.py --strict-alive`**（阶段 6）：发布门禁模式，只有 `OK` 算通过——`NETWORK`/`OFFLINE`/`EMPTY` 一律阻断发布；诊断跑保持宽松。
+- **`release-live-core` 发布 job**：对同一个 release commit 跑 7709 主链 + 四个服务面实链，失败即阻断 `build-dist`。
+- **`tests/live/test_service_faces_live.py`**：CLI/HTTP/WS/MCP 四面各跑 quotes / bars / snapshot 的**真实** Client 冒烟（此前四面的判据全部用 FakeClient，只能证明字段翻译，证明不了链路）。
+- **`UNVERIFIED_FAMILY_METHODS`** 单点导出（阶段 3）：能力发现与客户端拦截闸共用同一份名单，杜绝两处漂移。
+
+### Changed
+
+- **组合子调用全部走主内核**（阶段 2）：`event_source="tdx"` 的复权事件与本地 vipdoc 直读不再是私有旁路，改经 `execute_subquery`，因此出处与告警随结果上 wire。
+- **六种核心方法共用 auto 入口**（阶段 2）：`snapshot` / `minute` / `trades` / `security_count` / `security_list` 与 `quotes` / `bars` 一样经 `QuerySpec → execute`，`provider="auto"` 走同一套候选编排。
+- **能力状态如实**（阶段 3）：`goods_bars` / `goods_quote` / `ex_bars` / `ex_quote` / `mac_quote` 统一标 `needs_verify`（拦截闸仍在，公开入口保留）；实测 217 条能力现为 `alive=199 / needs_verify=12 / offline=6`。
+- **复数能力名一并降级**（阶段 3，本轮实测发现）：`mac_quotes` / `ex_quotes` / `goods_quotes` 此前仍是 `alive`，而 `Client.call("mac_quotes", symbol=...)` 当场抛 E9010——"发现面说 alive、调用即炸"。拦截闸按**方法名**（单数）拦，发现面按**能力名**（复数）说话，两套名字现在由 `UNVERIFIED_FAMILY_CAPABILITIES` 一起降级；`docs/generated/capability_matrix.md` 随之重新生成，并有判据把生成文档与运行时状态逐条对齐。
+- **L2 置信度按证据分级**（阶段 3）：账本 `verified=True` 给 0.9，未验证给 0.5（`ok` 仍为真），不再"是 L2 就 0.9"。
+- **双异步栈撤销弃用**（阶段 4）：`AsyncTdxClient` / `AsyncConnectionPool` 重新定义为**受支持的底层协议 API**（与业务面 `AsyncClient` 分层），不再发 `DeprecationWarning`；原"计划物理删除"的文档口径作废。
+
+### Fixed
+
+- **FLOAT32 档案写回**（阶段 1，P0）：`.day` 写回按 `price_encoding` 分别生成 uint32 / float32 价格字节，自定义 `YYYYMMDD+FLOAT32` 档案不再 `struct.error`；UINT32 旧样本字节逐字节不变。
+- **`.day` 原子写**（阶段 1）：追加与补洞统一走同目录临时文件 + `fsync` + `os.replace`，并按路径加写锁；写入异常/模拟崩溃不再损坏原文件，并发写不串记录。
+- **显式选源不再换源**（阶段 1）：`history(source="sina", adjust=...)` 明确报不支持，不再静默改选东财；未知 source 报 `ValidationError`。
+- **fundgz 404 映射下线**（阶段 1）：HTTP 404 在状态收口处映射为 `SourceDeprecated`，不再当可重试网络错误。
+- **`Client.f10` 空 `filename`**（阶段 5）：入口当场 `ValidationError`（E1010、不可重试、带 `capability`），不再从 GBK 编码器深处抛一句没有上下文的错，并指路列目录的正确入口。
+
+### Removed
+
+- 无。本批次**不删除**任何公开 API、命令、字段或能力；`security_list` 等实测不可用的能力保留入口并如实标 `offline`。
+
 ## [2.2.0] - 2026-11-25（重构落地批次）
 
 重构方案（docs/REFACTOR_PLAN.md，2026-11-22 审查）的全量落地批次。分阶段清单与逐项落地状态见该方案 §7「落地状态」。
