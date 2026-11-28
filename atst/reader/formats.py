@@ -284,10 +284,13 @@ class DayBarReader(BaseFileReader):
             # 远离当日收盘（约 3464）的值——两者都不是前收盘价。此前直接 flatten
             # 到 extra.prev_close 会让复权逻辑拿它当权威值。这里只认与当日收盘
             # 同量级的值，否则置 None，由 adjust 走「上一根 bar 收盘」的既有回退。
-            if p.price_encoding != PriceEncoding.FLOAT32 and (
-                last_field == 0x00010000
-                or prev_close <= 0
-                or (c > 0 and not (0.5 <= prev_close / c <= 2.0))
+            if last_field == 0 or (
+                p.price_encoding != PriceEncoding.FLOAT32
+                and (
+                    last_field == 0x00010000
+                    or prev_close <= 0
+                    or (c > 0 and not (0.5 <= prev_close / c <= 2.0))
+                )
             ):
                 prev_close = None
             #: 直接给出压平 tuple（Bar 内部格式），避免每行先建 dict 再拆开。

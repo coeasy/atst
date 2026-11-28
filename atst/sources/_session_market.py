@@ -409,7 +409,7 @@ class KlineSessionMixin:
         period: str = "day",
         count: int = 320,
         adjust: str = "qfq",
-        source: str = "sina",
+        source: str | None = None,
     ) -> list[Bar]:
         """历史 K 线（新浪 / 东财双源；东财含成交额与复权选项）。
 
@@ -421,15 +421,33 @@ class KlineSessionMixin:
         Parameters
         ----------
         source:
-            ``"sina"``（``5min``/``15min``/``30min``/``60min``/``120min``/``day``/
-            ``1200min``）或 ``"eastmoney"``（``1min``–``day``，支持 adjust="" / "qfq" / "hfq"）；
-            其它取值在 providers 声明中无 ``history`` 绑定，显式报错（P2-4b/F3）。
+            ``None``（默认）按 ``adjust`` 自动选源——原始价走新浪、复权走东财；
+            ``"sina"`` 或 ``"eastmoney"`` 为**显式选择**。显式 ``"sina"`` 配非空
+            ``adjust`` 会报 :class:`~atst.errors.ValidationError`：新浪绑定只服务
+            原始价，绝不静默改选东财（P0-4）。
         """
         period = normalize_bar_period(period)
-        # 深审 M9 + P2-4(b)/F3: 适配器类查 providers 绑定表（capability="history"
-        # 声明的 sina/eastmoney factory），不再手写类。复权回退保留 provider 级
-        # 决策：新浪绑定只服务原始价，复权请求落到东财绑定——行为与旧硬编码一致。
-        pid = "eastmoney" if source == "eastmoney" or adjust not in ("", None) else "sina"
+        wants_adjust = adjust not in ("", None)
+        if source is None:
+            # 自动选源：复权只有东财绑定，原始价优先新浪。
+            pid = "eastmoney" if wants_adjust else "sina"
+        elif source == "eastmoney":
+            pid = "eastmoney"
+        elif source == "sina":
+            if wants_adjust:
+                from ..errors import ValidationError
+
+                raise ValidationError(
+                    f"source='sina' 不支持复权（adjust={adjust!r}）："
+                    "请改用 source='eastmoney'，或用 Client.adjusted_bars 在本地自算复权"
+                )
+            pid = "sina"
+        else:
+            from ..errors import ValidationError
+
+            raise ValidationError(
+                f"history 无 source={source!r} 绑定（仅 'sina' / 'eastmoney'）"
+            )
         src: Any = _capability_adapter("history", provider=pid)(client=_shared_http())
         try:
             return src.fetch_bars(symbol, period=period, count=count, adjust=adjust)

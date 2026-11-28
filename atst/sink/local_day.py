@@ -35,8 +35,12 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
 import struct
-from collections.abc import Callable, Sequence
+import threading
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -66,6 +70,45 @@ MAX_CHUNK = 800
 
 #: 断点续传最大回退窗口数（防御性上限：64 × 800 = 51 200 根 ≈ 200+ 年日线）
 MAX_WINDOWS = 64
+
+#: 进程内按路径的写锁（同一文件并发写不串记录）。
+_PATH_LOCKS: dict[str, threading.RLock] = {}
+_PATH_LOCKS_GUARD = threading.Lock()
+
+
+def _lock_for(path: Path) -> threading.RLock:
+    key = str(path.resolve() if path.parent.exists() else path.absolute())
+    with _PATH_LOCKS_GUARD:
+        return _PATH_LOCKS.setdefault(key, threading.RLock())
+
+
+@contextmanager
+def _write_lock(path: Path) -> Iterator[None]:
+    """同一进程内按路径串行化写入（跨进程由原子替换兜底）。"""
+    lock = _lock_for(path)
+    with lock:
+        yield
+
+
+def _atomic_write(path: Path, payload: bytes) -> None:
+    """同目录临时文件 + flush/fsync + ``os.replace``：崩溃不破坏既有文件。
+
+    直接 ``ab`` 追加在进程崩溃或磁盘写满时会留下半条记录，reader 随后可能
+    拒绝整个文件；这里统一走「完整内容一次替换」，代价是一次全文件写
+    （``.day`` 单文件通常只有几百 KB）。
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    try:
+        with tmp.open("wb") as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            with contextlib.suppress(OSError):  # 清理失败不掩盖主流程异常
+                tmp.unlink()
 
 
 @dataclass(slots=True)
@@ -187,7 +230,7 @@ class LocalDaySink:
             offset += chunk
 
         if new:
-            self._append_bars(path, existing, new)
+            self._append_bars(path, new)
         return SyncResult(
             symbol=sym,
             path=str(path),
@@ -197,31 +240,40 @@ class LocalDaySink:
         )
 
     # -- 写入 --------------------------------------------------------------- #
-    def _append_bars(self, path: Path, existing: Sequence[Bar], new: Sequence[Bar]) -> None:
+    def _append_bars(self, path: Path, new: Sequence[Bar]) -> None:
         """把新增日线按升序写入 ``.day`` 文件（保持 prev_close 链连续）。
 
         P0-12：断点回退窗口可能同时带回「晚于本地末日期」和「早于本地末日期」的
-        补洞 bar。前者直接 ``ab`` 追加没问题；后者追加到文件尾会把 ``.day`` 的
-        时间序搅乱（reader 若假定升序即读错）。检测到乱序补洞时改为**全文件
-        合并重写**：existing 优先去重、按日期升序、prev_close 链整体重算。
+        补洞 bar。后者追加到文件尾会把 ``.day`` 的时间序搅乱（reader 若假定升序
+        即读错）。因此检测到乱序补洞时走**全文件合并重写**，其余情况保留既有
+        字节、只拼新增段，两种路径都以原子替换落盘。
+
+        并发安全：锁内以磁盘上的最新内容为准（``existing`` 只用于断点判断，
+        可能已过期），因此同进程内多个 ``sync`` 并发写同一文件不会丢更新。
         """
         merged = sorted(new, key=lambda b: b.datetime)
-        last = existing[-1].datetime[:10] if existing else None
-        if last is not None and any(b.datetime[:10] <= last for b in merged):
-            self._rewrite_merged(path, existing, merged)
-            return
-        prev_close: float | None = existing[-1].close if existing else None
-        payload = bytearray()
-        for bar in merged:
-            pc = prev_close if prev_close is not None else bar.open
-            payload += self._encode_record(bar, prev_close=pc)
-            prev_close = bar.close
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("ab") as f:
-            f.write(payload)
+        with _write_lock(path):
+            current = self._read_existing(path)
+            current_dates = {b.datetime[:10] for b in current}
+            merged = [b for b in merged if b.datetime[:10] not in current_dates]
+            if not merged:
+                return
+            last = current[-1].datetime[:10] if current else None
+            if last is not None and any(b.datetime[:10] <= last for b in merged):
+                self._rewrite_merged(path, current, merged)
+                return
+            prev_close: float | None = current[-1].close if current else None
+            payload = bytearray()
+            for bar in merged:
+                pc = prev_close if prev_close is not None else bar.open
+                payload += self._encode_record(bar, prev_close=pc)
+                prev_close = bar.close
+            # 既有字节原样保留（不做二次编码），新增段拼接后一次原子替换。
+            base = path.read_bytes() if path.exists() else b""
+            _atomic_write(path, base + bytes(payload))
 
     def _rewrite_merged(self, path: Path, existing: Sequence[Bar], new: Sequence[Bar]) -> None:
-        """乱序补洞时的全文件重写：合并去重、升序、prev_close 链重算。"""
+        """合并去重、升序、prev_close 链重算后原子替换整份文件。"""
         by_date: dict[str, Bar] = {}
         for bar in existing:
             if bar.datetime:
@@ -236,11 +288,7 @@ class LocalDaySink:
             pc = prev_close if prev_close is not None else bar.open
             payload += self._encode_record(bar, prev_close=pc)
             prev_close = bar.close
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        with tmp.open("wb") as f:
-            f.write(payload)
-        tmp.replace(path)
+        _atomic_write(path, bytes(payload))
 
     # -- 编码（reader 解码的精确逆变换）------------------------------------- #
     def _encode_record(self, bar: Bar, *, prev_close: float) -> bytes:
@@ -252,12 +300,17 @@ class LocalDaySink:
         date_raw = self._encode_date(bar.datetime)
         scale = p.price_scale or 1
         if p.price_encoding == PriceEncoding.FLOAT32:
-            o, h, lo, c = bar.open, bar.high, bar.low, bar.close
+            prices = struct.pack(
+                "<ffff", float(bar.open), float(bar.high), float(bar.low), float(bar.close)
+            )
         elif p.price_encoding == PriceEncoding.UINT32:
-            o = int(round(bar.open * scale))
-            h = int(round(bar.high * scale))
-            lo = int(round(bar.low * scale))
-            c = int(round(bar.close * scale))
+            prices = struct.pack(
+                "<IIII",
+                int(round(bar.open * scale)),
+                int(round(bar.high * scale)),
+                int(round(bar.low * scale)),
+                int(round(bar.close * scale)),
+            )
         else:
             raise NotImplementedError(
                 f"本地日线写回暂不支持 price_encoding={p.price_encoding!r}（仅 uint32/float32）"
@@ -265,7 +318,9 @@ class LocalDaySink:
         amount_raw = self._to_raw_amount(bar.amount)
         volume_raw = self._to_raw_volume(bar.volume)
         last = self._encode_last(bar, p, prev_close)
-        return struct.pack("<IIIIIfII", date_raw, o, h, lo, c, amount_raw, volume_raw, last)
+        return (
+            struct.pack("<I", date_raw) + prices + struct.pack("<fII", amount_raw, volume_raw, last)
+        )
 
     @staticmethod
     def _encode_date(datetime_str: str) -> int:
@@ -289,12 +344,17 @@ class LocalDaySink:
         return int(volume)
 
     def _encode_last(self, bar: Bar, p: Any, prev_close: float) -> int:
-        """末字段：期货为持仓量，其余为上日收盘（× scale）。"""
+        """末字段：期货为持仓量，其余为上日收盘（× scale）。
+
+        FLOAT32 档案的价格带小数，而末字段在布局里固定是 uint32，写进去必然
+        丢精度；这里写 0 作为「未知」哨兵——reader 读回 0，复权链会回退到
+        「上一根 bar 收盘价」的既有口径，比写一个四舍五入后的错误前收盘更诚实。
+        """
         scale = p.price_scale or 1
         if "open_interest" in p.extra_fields:
             return int(bar.extra.get("open_interest", 0) or 0)
         if p.price_encoding == PriceEncoding.FLOAT32:
-            return int(round(prev_close))
+            return 0
         return int(round(prev_close * scale))
 
 

@@ -374,6 +374,7 @@ class _HistoryFake(_Fake):
         ({"adjust": "qfq"}, "eastmoney"),
         ({"adjust": "hfq"}, "eastmoney"),
         ({"source": "eastmoney", "adjust": ""}, "eastmoney"),
+        ({"source": "sina", "adjust": ""}, "sina"),
     ],
 )
 def test_history_provider_routing(
@@ -388,3 +389,23 @@ def test_history_provider_routing(
         ("fetch_bars", ("600519",), {"period": "day", "count": 9, "adjust": kwargs["adjust"]})
     ]
     assert inst.closed is True
+
+
+def test_history_explicit_sina_rejects_adjust(monkeypatch: pytest.MonkeyPatch) -> None:
+    """P0-4：显式 source='sina' + adjust 必须报错，不得静默改选东财。"""
+    from atst.errors import ValidationError
+
+    calls = _patch_capability(monkeypatch, _HistoryFake)
+    with pytest.raises(ValidationError, match="sina.*不支持复权"):
+        KlineSessionMixin.history("600519", period="d", adjust="qfq", source="sina")
+    assert calls == []
+
+
+def test_history_unknown_source_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    """无绑定的 source 取值显式报错，而不是落到默认源。"""
+    from atst.errors import ValidationError
+
+    calls = _patch_capability(monkeypatch, _HistoryFake)
+    with pytest.raises(ValidationError, match="无 source"):
+        KlineSessionMixin.history("600519", period="d", adjust="", source="tencent")
+    assert calls == []

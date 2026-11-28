@@ -204,7 +204,11 @@ class FundSource(BaseWebSource):
             （``_parse_jsonp``）以备接口复活时零改动恢复。
         """
         url = f"{self.BASE_ESTIMATE}/{code}.js?rt={int(_time.time() * 1000)}"
-        text = self._request_text(url, encoding="utf-8")
+        # 该端点已下线：任意代码都返回 404（或 200 + 「页面未找到」HTML）。
+        # 404 在传输层直接映射为 SourceDeprecated，不会被当成可重试的通用错误。
+        text = self._request_text(
+            url, encoding="utf-8", deprecated_statuses=frozenset({404})
+        )
         if "<!doctype html>" in text[:200].lower() or "页面未找到" in text[:600]:
             raise SourceDeprecated(
                 "fundgz 实时估值接口已下线（东财返回 404 页面，App 接口需鉴权）；"

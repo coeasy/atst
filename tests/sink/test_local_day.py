@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import struct
+import threading
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
@@ -23,10 +24,21 @@ from atst.client.api import Client
 from atst.domain.models import Bar
 from atst.errors import TdxError
 from atst.reader.formats import DayBarReader
+from atst.reader.profile import DataProfile, PriceEncoding, TimeEncoding
 from atst.runtime.kernel import UnifiedRuntime
 from atst.sink.local_day import LocalDaySink
 
 _SCALE = 100
+
+#: 自定义 YYYYMMDD + FLOAT32 档案：内置档案里没有这种组合，但它正是
+#: 「写回必抛 struct.error」的触发面（P0-1）。
+_FLOAT32_PROFILE = DataProfile(
+    name="custom_float32_day",
+    price_scale=1,
+    price_encoding=PriceEncoding.FLOAT32,
+    time_encoding=TimeEncoding.YYYYMMDD,
+    record_size=32,
+)
 
 
 def _bar(date: str, close: float, *, base: float | None = None) -> Bar:
@@ -190,6 +202,92 @@ class TestSync:
         assert read[0].close == 4100.0
         assert read[0].extra["open_interest"] == 12345
         assert "prev_close" not in read[0].extra
+
+    def test_float32_profile_roundtrip(self, vipdoc: Path) -> None:
+        """P0-1：YYYYMMDD + FLOAT32 档案写回不再 struct.error，回读逐值一致。"""
+        sink = LocalDaySink(vipdoc, profile=_FLOAT32_PROFILE)
+        bars = [_bar("2026-01-02", 1700.53), _bar("2026-01-05", 1701.77)]
+        res = sink.sync("sh600519", lambda o, c: bars)
+        assert res.added == 2
+        path = sink.resolve("sh600519")
+        read = DayBarReader(_FLOAT32_PROFILE).read(path, output="model")
+        assert [round(b.close, 2) for b in read] == [1700.53, 1701.77]
+        assert [round(b.open, 2) for b in read] == [1700.53, 1701.77]
+        assert [round(b.high, 2) for b in read] == [1702.53, 1703.77]
+        assert [round(b.low, 2) for b in read] == [1698.53, 1699.77]
+        assert read[0].volume == 1_000_000
+        assert read[0].amount == pytest.approx(1700.53 * 1_000_000, rel=1e-6)
+        # 末字段是 uint32，float32 前收盘写不进去 → 写 0 哨兵，reader 报「未知」
+        assert read[0].extra["prev_close"] is None
+
+    def test_uint32_bytes_unchanged(self, vipdoc: Path) -> None:
+        """UINT32 档案字节布局保持原样（P0-1 修复不能动既有格式）。"""
+        sink = LocalDaySink(vipdoc)
+        sink.sync("sh600519", lambda o, c: [_bar("2026-01-02", 10.0)])
+        raw = sink.resolve("sh600519").read_bytes()
+        assert len(raw) == 32
+        date_raw, o, h, lo, c = struct.unpack_from("<IIIII", raw, 0)
+        assert date_raw == 20260102
+        assert (o, h, lo, c) == (1000, 1200, 800, 1000)
+        assert struct.unpack_from("<I", raw, 28)[0] == 1000  # prev_close 取 open
+
+    def test_write_is_atomic_and_leaves_no_temp(self, vipdoc: Path) -> None:
+        """P1-8：写入走临时文件 + 原子替换，落盘后不留 .tmp。"""
+        sink = LocalDaySink(vipdoc)
+        sink.sync("sh600519", lambda o, c: [_bar("2026-01-02", 10.0)])
+        path = sink.resolve("sh600519")
+        assert not list(path.parent.glob("*.tmp"))
+        assert path.stat().st_size % 32 == 0
+
+    def test_replace_failure_keeps_original_intact(
+        self, vipdoc: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """P1-8：替换阶段失败不破坏既有文件，临时文件被清理。"""
+        import atst.sink.local_day as mod
+
+        path = vipdoc / "sh" / "lday" / "sh600519.day"
+        _build_day_file(path, ["2026-01-02"], [10.0])
+        before = path.read_bytes()
+
+        def boom(src: object, dst: object) -> None:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(mod.os, "replace", boom)
+        sink = LocalDaySink(vipdoc)
+        with pytest.raises(OSError):
+            sink.sync("sh600519", lambda o, c: [_bar("2026-01-05", 10.5)])
+        assert path.read_bytes() == before
+        assert not list(path.parent.glob("*.tmp"))
+
+    def test_concurrent_sync_no_lost_update(self, vipdoc: Path) -> None:
+        """P1-8：同进程并发写同一文件，两个批次都不丢。"""
+        sink = LocalDaySink(vipdoc)
+        left = [_bar("2026-01-02", 10.0), _bar("2026-01-05", 10.5)]
+        right = [_bar("2026-01-06", 11.0), _bar("2026-01-07", 11.5)]
+        errors: list[BaseException] = []
+
+        def run(bars: Sequence[Bar]) -> None:
+            try:
+                sink.sync("sh600519", lambda o, c: bars)
+            except BaseException as exc:  # pragma: no cover - 失败时给断言用
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=run, args=(left,)),
+            threading.Thread(target=run, args=(right,)),
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert not errors
+        read = _read_back(sink.resolve("sh600519"))
+        assert [b.datetime[:10] for b in read] == [
+            "2026-01-02",
+            "2026-01-05",
+            "2026-01-06",
+            "2026-01-07",
+        ]
 
 
 # --------------------------------------------------------------------------- #

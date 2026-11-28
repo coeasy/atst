@@ -65,6 +65,11 @@ class BaseWebSource(_BaseRetryMixin):
     #: 子类按上游真实编码覆盖
     encoding: str = "gbk"
 
+    #: 子类声明「这些 HTTP 状态码代表接口已永久下线」：命中即抛
+    #: :class:`~atst.errors.SourceDeprecated`，而不是可重试的通用 Web 错误。
+    #: 典型场景：``fundgz`` 对任意代码返回 404（接口下线）。
+    deprecated_http_statuses: frozenset[int] = frozenset()
+
     def __init__(
         self,
         *,
@@ -205,6 +210,7 @@ class BaseWebSource(_BaseRetryMixin):
         err_cls: type[WebSourceError] = WebSourceError,
         err_msg: str | None = None,
         retries: int | None = None,
+        deprecated_statuses: frozenset[int] | None = None,
     ) -> HttpResponse:
         """传输层重试内核：限流 + 退避重试 + 失败桶累计 + 下线检测前置。
 
@@ -228,8 +234,16 @@ class BaseWebSource(_BaseRetryMixin):
             覆盖 ``self.max_retries``。多 host 故障切换循环应传 ``0``：
             外层已按 host 维度重试，内层再重试会放大请求量
             （N host × (R+1) 次）。
+        deprecated_statuses
+            本次请求里「代表接口已下线」的状态码集合；缺省用类级
+            :attr:`deprecated_http_statuses`。
         """
         self._check_deprecated()
+        gone = (
+            self.deprecated_http_statuses
+            if deprecated_statuses is None
+            else deprecated_statuses
+        )
         n_retries = self.max_retries if retries is None else max(0, retries)
         last_exc: BaseException | None = None
         for attempt in range(n_retries + 1):
@@ -255,6 +269,16 @@ class BaseWebSource(_BaseRetryMixin):
                 self._reset_failures()
                 return resp
             self._record_failure()
+            if resp.status in gone:
+                # 接口已永久下线：给出 SourceDeprecated，避免上层当成可重试错误。
+                raise SourceDeprecated(
+                    f"{self.source_name} 返回 HTTP {resp.status}：接口已下线",
+                    context={
+                        "url": url,
+                        "source": self.source_name,
+                        "status": resp.status,
+                    },
+                )
             if resp.status == 403:
                 last_exc = AntiSpiderBlocked(
                     f"{self.source_name} 返回 403（疑似反爬）",
@@ -289,6 +313,7 @@ class BaseWebSource(_BaseRetryMixin):
         err_cls: type[WebSourceError] = WebSourceError,
         err_msg: str | None = None,
         retries: int | None = None,
+        deprecated_statuses: frozenset[int] | None = None,
     ) -> str:
         """带重试 / 限流 / 下线检测的原始 GET，返回解码文本。
 
@@ -307,8 +332,16 @@ class BaseWebSource(_BaseRetryMixin):
             HTTP 非 2xx，以 ``f"{err_msg} HTTP {status}"`` 抛出 ``err_cls``。
         retries
             覆盖 ``self.max_retries``（多 host 故障切换循环应传 ``0``）。
+        deprecated_statuses
+            本次请求里「代表接口已下线」的状态码集合。
         """
-        resp = self._request_http(url, err_cls=err_cls, err_msg=err_msg, retries=retries)
+        resp = self._request_http(
+            url,
+            err_cls=err_cls,
+            err_msg=err_msg,
+            retries=retries,
+            deprecated_statuses=deprecated_statuses,
+        )
         return resp.text(encoding)
 
     def _request_post(

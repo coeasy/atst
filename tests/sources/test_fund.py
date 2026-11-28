@@ -123,6 +123,14 @@ class TestEstimate:
         with pytest.raises(SourceDeprecated, match=".*"):
             src.fetch_estimate("161725")
 
+    def test_http_404_status_maps_to_deprecated(self) -> None:
+        """P0-6：HTTP 404 在传输层就映射为 SourceDeprecated，不再落到通用 Web 错误。"""
+        src, http = _src({})  # 未匹配任何罐头 → FakeHttp 统一返回 404
+        with pytest.raises(SourceDeprecated, match="HTTP 404"):
+            src.fetch_estimate("161725")
+        # 404 是确定性失败，不重试
+        assert len(http.calls) == 1
+
 
 class TestFundList:
     def test_parses_js_array(self) -> None:
