@@ -28,6 +28,7 @@ from ..errors import (
 )
 from ..protocol.commands import CMD, STATUS_OFFLINE, get_command
 from ..protocol.parsers.std7709 import KlineCategory
+from ..providers import UNVERIFIED_FAMILY_METHODS
 
 __all__ = [
     "OutputFormat",
@@ -358,9 +359,10 @@ _UNVERIFIED_STRUCTURED_BLOCK: frozenset[int] = frozenset()
 #: 统一闸是 :func:`_guard_unverified_family`，摆在模板入口（符号解析之后、发包前）：
 #: 符号身份错误（SymbolError）仍优先于本闸——判据
 #: ``tests/client/test_inferred_request_fail_closed.py`` 钉了"身份先于布局"的次序。
-_UNVERIFIED_FAMILY_METHODS: frozenset[str] = frozenset(
-    {"goods_bars", "goods_quote", "ex_bars", "ex_quote", "mac_quote"}
-)
+#:
+#: 名单本体在 :data:`atst.providers.UNVERIFIED_FAMILY_METHODS`：能力发现面要据此把这些
+#: 能力标成 ``needs_verify``，两处必须读同一份，否则"发现面说 alive、调用即炸"会回潮。
+_UNVERIFIED_FAMILY_METHODS: frozenset[str] = UNVERIFIED_FAMILY_METHODS
 
 
 def _guard_offline(cmd: int) -> None:

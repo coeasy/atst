@@ -58,6 +58,8 @@ __all__ = [
     "CapabilityBinding",
     "ChannelSpec",
     "COMPOSED_CAPABILITIES",
+    "UNVERIFIED_FAMILY_CAPABILITIES",
+    "UNVERIFIED_FAMILY_METHODS",
     "MIGRATED_BINDINGS",
     "MIGRATED_CAPABILITIES",
     "MIGRATED_CAPABILITY_STATUS",
@@ -297,6 +299,22 @@ def default_provider_for(capability: str, symbol: str | None = None) -> str:
 #: 状态枚举（用于校验与文档生成）。
 CAPABILITY_STATUSES = ("alive", "degraded", "offline", "needs_verify")
 
+#: 结构化 TdxClient 方法在真机 golden 锁定前会被发包闸拒绝（E9010）。
+#: 单一事实源：``client/core.py`` 的 ``_guard_unverified_family`` 与能力发现面
+#: （``providers/discovery.py`` 的 ``needs_verify``）都读这一份，避免两处各抄一份后漂移。
+UNVERIFIED_FAMILY_METHODS: frozenset[str] = frozenset(
+    {"goods_bars", "goods_quote", "ex_bars", "ex_quote", "mac_quote"}
+)
+
+#: 上面那批方法对应的**能力名**：拦截闸按方法拦，发现面按能力说话，两套名字必须一起降级。
+#: 曾经只对齐了同名的那两个（``goods_bars`` / ``ex_bars``），复数的
+#: ``goods_quotes`` / ``ex_quotes`` / ``mac_quotes`` 因此留在 ``alive``——实测
+#: ``Client.call("mac_quotes", symbol=...)`` 直接抛 E9010，即"发现面说 alive、调用即炸"，
+#: 正是阶段 3 明令禁止的形状（见 ``tests/architecture/test_capability_executability_contract.py``）。
+UNVERIFIED_FAMILY_CAPABILITIES: frozenset[str] = frozenset(
+    {"goods_bars", "goods_quotes", "ex_bars", "ex_quotes", "mac_quotes"}
+)
+
 MIGRATED_CAPABILITY_STATUS: dict[str, str] = {}
 for _module in _DECLARATIONS:
     for _capability, _status in _module.STATUS.items():
@@ -333,6 +351,11 @@ def capability_status(capability: str) -> str:
     status = MIGRATED_CAPABILITY_STATUS.get(cap)
     if status is None:
         status = "offline" if cap in _registry_offline_capabilities() else "alive"
+    #: P0-1 续：结构化调用会被发包闸拒绝（E9010）的能力不许留在 ``alive``——发现面
+    #: 说 alive、调用即炸是阶段 3 明令禁止的形状。只覆盖 ``alive``：``offline`` 是更强的
+    #: 结论（上游已死），不该被降级成"待验证"。
+    if status == "alive" and cap in UNVERIFIED_FAMILY_CAPABILITIES:
+        status = "needs_verify"
     if status not in CAPABILITY_STATUSES:
         raise ValueError(f"迁移能力 {cap!r} 的状态 {status!r} 不在 {CAPABILITY_STATUSES} 之内")
     return status

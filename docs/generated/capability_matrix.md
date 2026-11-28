@@ -58,10 +58,10 @@
 | `esg_rating` | `alive` | `sina` | `sina` |
 | `esg_ratings_all` | `alive` | `sina` | `sina` |
 | `etf_shares` | `alive` | `eastmoney` | `eastmoney` |
-| `ex_bars` | `alive` | `tdx` | `tdx` |
+| `ex_bars` | `needs_verify` | `tdx` | `tdx` |
 | `ex_instruments` | `alive` | `tdx` | `tdx` |
 | `ex_market_list` | `alive` | `tdx` | `tdx` |
-| `ex_quotes` | `alive` | `tdx` | `tdx` |
+| `ex_quotes` | `needs_verify` | `tdx` | `tdx` |
 | `executive_holds` | `alive` | `derived` | `derived` |
 | `f10` | `alive` | `tdx` | `tdx` |
 | `f10_catalog` | `alive` | `tdx` | `tdx` |
@@ -109,8 +109,8 @@
 | `fx_rates` | `alive` | `boc` | `boc` |
 | `global_quotes` | `alive` | `tencent` | `tencent` |
 | `globals` | `alive` | `tencent` | `tencent` |
-| `goods_bars` | `alive` | `tdx` | `tdx` |
-| `goods_quotes` | `alive` | `tdx` | `tdx` |
+| `goods_bars` | `needs_verify` | `tdx` | `tdx` |
+| `goods_quotes` | `needs_verify` | `tdx` | `tdx` |
 | `goodwill` | `alive` | `eastmoney` | `eastmoney` |
 | `goodwill_market` | `alive` | `eastmoney` | `eastmoney` |
 | `history` | `alive` | `sina`、`eastmoney`、`derived` | `sina`、`eastmoney`、`derived` |
@@ -137,7 +137,7 @@
 | `limit_pool` | `alive` | `eastmoney`、`ths`、`derived` | `eastmoney`、`ths`、`derived` |
 | `limit_up_ladder` | `alive` | `derived` | `derived` |
 | `longhu` | `alive` | `eastmoney`、`derived` | `eastmoney`、`derived` |
-| `mac_quotes` | `alive` | `tdx` | `tdx` |
+| `mac_quotes` | `needs_verify` | `tdx` | `tdx` |
 | `macro_asset_invest` | `alive` | `eastmoney` | `eastmoney` |
 | `macro_bond_yield` | `alive` | `eastmoney` | `eastmoney` |
 | `macro_cpi` | `alive` | `derived` | `derived` |

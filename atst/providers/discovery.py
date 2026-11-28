@@ -206,8 +206,16 @@ def _record(capability: str) -> dict[str, Any]:
         except KeyError:  # pragma: no cover - 迁移能力必然有绑定
             default_provider = None
     else:
-        status = "alive"
+        #: P0-1：非迁移能力过去一律写 ``alive``——于是 ``security_list`` 这种
+        #: ``providers=[]``、调用必抛 E1010/offline 的能力在发现面上看起来可用。
+        #: ``alive`` 的定义收窄为「至少存在一条可运营绑定」。
+        status = "alive" if operational else "offline"
         default_provider = PROVIDERS.default_available_provider(cap)
+    #: P0-1 续：结构化方法被发包闸拒绝（E9010）的能力不能算 ``alive``——这条规则只写在
+    #: :func:`atst.providers.capability_status` 一处（迁移能力走的正是它），这里不再重复
+    #: 一遍：两处各写一次就会像 2026-11-28 那次一样，单数方法名降级了、复数能力名没降级。
+    #: 非迁移能力不在这条规则内——``UNVERIFIED_FAMILY_CAPABILITIES`` 里的名字全部是迁移
+    #: 能力（``tests/architecture/test_capability_executability_contract.py`` 钉住这点）。
     channels: list[dict[str, Any]] = []
     for provider in declared:
         channels.extend(_channels(cap, provider))

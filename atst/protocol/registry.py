@@ -262,14 +262,26 @@ class BaseParser:
             # 声明数上 `meta`：分页侧要拿它区分"真没有历史"（声明 0）与
             # "声明 N 却回 0 个记录字节"（空桩），二者处置完全不同。
             meta["declared_count"] = declared
+        #: P0-5：置信度必须反映**证据等级**，而不是"是 L2 就给 0.9"。
+        #: 账本里 ``verified=False`` 的命令语义来自公开资料推断，结构解析成功
+        #: 只证明"字节按这套布局读完了"，不证明字段含义正确——这类结果给 0.5，
+        #: ``ok`` 仍为真（可继续用），但它不再是"权威数据"。
+        command = get_command(self.MSG_ID, self.FAMILY)
+        verified = bool(command.verified) if command is not None else False
+        if self.TIER == TIER_L1:
+            confidence = 1.0
+        elif verified:
+            confidence = 0.9
+        else:
+            confidence = 0.5
         return ParseResult(
             command=self.MSG_ID,
             name=self.NAME,
             tier=self.TIER,
-            confidence=1.0 if self.TIER == TIER_L1 else 0.9,
+            confidence=confidence,
             rows=list(rows),  # Sequence→list：parse_payload 允许返回任意 Sequence
             raw=payload,
-            meta={**meta, "parser": type(self).__name__},
+            meta={**meta, "parser": type(self).__name__, "verified": verified},
             warnings=warn_buf,
         )
 
