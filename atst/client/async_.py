@@ -13,14 +13,19 @@ AsyncF10 四个异步镜像子客户端。公开导入路径不变：仍从 :mod
     （``quotes_concurrent`` asyncio.Semaphore、``bestip`` executor 桥）。
 
 
-P1-2（方案 B）：本模块是 **legacy 实验协议面**——生产 async 只有
-``atst.AsyncClient``（to_thread 包装同步内核，见 docs/ARCHITECTURE.md §5）；
-内核与流式面零消费本模块，物理移除排在废弃周期（v2.3 候选）。
-废弃周期第一步已启用：实例化 ``AsyncTdxClient`` 会发 ``DeprecationWarning``。"""
+本模块是**受支持的底层协议异步面**（长期维护，不再处于"待删除"状态）：
+
+* :class:`atst.AsyncClient` 负责统一 Provider 业务查询（to_thread 包装同步内核，
+  见 docs/ARCHITECTURE.md §5）；
+* :class:`AsyncTdxClient` 负责真异步的 TDX 协议访问（长连接、并发请求、原生
+  asyncio 生命周期）。
+
+两者服务不同层级，可以同时使用；不要用 :class:`AsyncTdxClient` 去绕开统一
+内核的业务查询，也不要让两者共享同一份生命周期。支持边界见
+``docs/ARCHITECTURE.md`` 的「双异步分层」一节。"""
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -70,13 +75,7 @@ class AsyncTdxClient(_ClientMixin):
         pool: Any | None = None,
         **pool_kwargs: Any,
     ) -> None:
-        # P1-2 废弃周期第一步：legacy 实验协议面（生产 async 用 AsyncClient，v2.3 计划移除）
-        warnings.warn(
-            "AsyncTdxClient 属 legacy 实验协议面：生产 async 请使用 "
-            "atst.AsyncClient（to_thread 包装同步内核）；本类计划在 v2.3 移除。",
-            DeprecationWarning,
-            stacklevel=2,
-        )
+        # 受支持的底层协议异步面（长期维护）：不再发 DeprecationWarning。
         # --- merged from _pool_binding_hardening: fail closed on ambiguous pool binding ---
         _require_unambiguous_pool_binding(
             pool=pool,

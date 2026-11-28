@@ -112,17 +112,29 @@ providers/ 注册表（Provider / Channel / Capability 单一事实源）
   `server/serialization.py`）。
 - **当期性**：`currentness` 由 `runtime/freshness.py` 校验，不是只声明无人读的字段。
 
-## 5. 异步只有一个故事（P1-2 方案 B）
+## 5. 双异步分层（长期维护）
 
-生产 async 面**只有** `atst.AsyncClient`：它是同步内核的 `asyncio.to_thread` 包装，
-事件循环并发度受线程池封顶。`transport/async_.py` 的 `AsyncConnectionPool` /
-`client/async_.py` 的 `AsyncTdxClient` 是 **legacy 实验协议面**：真异步栈，但内核
-（`DirectProviderExecutor`）与流式面**零消费**，只供直连传输层的高级用法与 wheel
-冒烟契约使用。两条"async 故事"并存是历史漂移；物理移除 legacy 面是 breaking
-change（wheel 发布契约钉住其导出），排在废弃周期（v2.3 候选），此前文档一律以
-本节口径为准。
+异步面有**两层**，服务不同需求，二者都受支持、都长期维护：
 
-## 5. 流式订阅
+| 层 | 入口 | 定位 | 生命周期 |
+|---|---|---|---|
+| 业务查询 | `atst.AsyncClient` | 同步内核的 `asyncio.to_thread` 包装，与 `Client` 同一套 Provider/能力契约 | 由调用方持有，`close()` 释放 |
+| 协议访问 | `client/async_.py::AsyncTdxClient` + `transport/async_.py::AsyncConnectionPool` | 真异步 TDX 协议栈（长连接、并发请求、原生 asyncio 取消/超时） | 由调用方持有，`close()` 收口连接池 |
+
+边界（不要跨层混用）：
+
+- 需要"统一 Provider 查询"（quotes/bars/复权/财务/服务面）时用 `AsyncClient`；
+- 需要"直接对 TDX 主站发命令、自己解析帧"时用 `AsyncTdxClient`；
+- 不要用 `AsyncTdxClient` 绕开统一内核的业务查询，也不要让两层共享同一份
+  连接池或事件循环生命周期。
+
+`AsyncTdxClient` / `AsyncConnectionPool` **不再处于废弃周期**：2026-11-28 裁决撤销
+"计划物理移除"，构造时不再发 `DeprecationWarning`。同步/异步奇偶由
+`tests/client/test_sync_async_surface_contract.py`（方法集与签名逐字镜像）与
+`tests/transport/test_async_*.py`（序号不变量、关闭原子性、截止时间、断线重连）
+钉住。
+
+## 5.1 流式订阅
 
 `StreamSpec`/`StreamPlanner` 把订阅请求编译为单 Provider 的流式计划，`StatefulQuoteStream` 维护
 显式 `StreamState` 状态机（`CREATED → RUNNING → STOPPING → CLOSED`，异常走 `FAILED`）。

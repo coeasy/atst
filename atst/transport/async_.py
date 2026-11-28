@@ -13,10 +13,10 @@
 * 探活用 :class:`asyncio.Task` 而非线程。
 
 
-P1-2（方案 B）：本模块是 **legacy 实验协议面**——生产 async 只有
-``atst.AsyncClient``（to_thread 包装同步内核，见 docs/ARCHITECTURE.md §5）；
-内核与流式面零消费本模块，物理移除排在废弃周期（v2.3 候选）。
-废弃周期第一步已启用：实例化 ``AsyncConnectionPool`` 会发 ``DeprecationWarning``。"""
+本模块是**受支持的底层协议异步传输面**（长期维护，不再处于"待删除"状态）：
+它服务真异步的 TDX 协议访问（长连接、并发请求、原生 asyncio 生命周期），
+与 ``atst.AsyncClient``（统一 Provider 业务查询，to_thread 包装同步内核）
+分属两层。支持边界与奇偶契约见 ``docs/ARCHITECTURE.md`` 的「双异步分层」一节。"""
 
 from __future__ import annotations
 
@@ -25,7 +25,6 @@ import contextlib
 import logging
 import ssl
 import time
-import warnings
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -609,13 +608,7 @@ class AsyncConnectionPool:
         handshake: bool | None = None,
         handshake_strict: bool = False,
     ) -> None:
-        # P1-2 废弃周期第一步：legacy 实验协议面（生产 async 用 AsyncClient，v2.3 计划移除）
-        warnings.warn(
-            "AsyncConnectionPool 属 legacy 实验协议面：生产 async 请使用 "
-            "atst.AsyncClient（to_thread 包装同步内核）；本类计划在 v2.3 移除。",
-            DeprecationWarning,
-            stacklevel=2,
-        )
+        # 受支持的底层协议异步传输面（长期维护）：不再发 DeprecationWarning。
         # --- fail-closed contract validation (merged from hardening) --------- #
         # 1. hosts 归一化 + family 匹配 + 去重（pool 持有快照，隔离外部修改）
         self.hosts = canonical_family_hosts(hosts, family=family)
