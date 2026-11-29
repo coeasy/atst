@@ -220,11 +220,11 @@ class Client:
 
     @staticmethod
     def capability_statuses() -> dict[str, str]:
-        """迁移能力状态映射（``{capability: status}``，G-16）。
+        """公开能力状态映射（``{capability: status}``，G-16 + R2 修复）。
 
-        ``status`` 取值见 :data:`atst.providers.CAPABILITY_STATUSES`；
-        未显式标注的能力默认为 ``"alive"``。四面出口（CLI/HTTP/WS/MCP）据此
-        渲染能力健康度，``offline`` 不进可用集。
+        覆盖 ``Client.capabilities()`` 的全部能力（核心 + 迁移），两份能力集
+        完全一致。``status`` 取值见 :data:`atst.providers.CAPABILITY_STATUSES`；
+        四面出口（CLI/HTTP/WS/MCP）据此渲染能力健康度，``offline`` 不进可用集。
         """
         from ..providers import capability_statuses
 

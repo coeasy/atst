@@ -362,8 +362,22 @@ def capability_status(capability: str) -> str:
 
 
 def capability_statuses() -> dict[str, str]:
-    """返回 ``{capability: status}``，覆盖全部迁移能力（默认 ``alive``）。"""
-    return {cap: capability_status(cap) for cap in sorted(MIGRATED_CAPABILITIES)}
+    """返回 ``{capability: status}``，覆盖全部公开能力（核心 + 迁移）。
+
+    迁移能力走 :func:`capability_status`（含 E9010 闸降级与 offline 账本）；
+    核心能力（``DEDICATED_CAPABILITIES``，如 quotes/bars/snapshot）按
+    「存在可运营 Provider ⇒ alive」判定——与发现面 ``_record()`` 同一口径。
+    两份能力集合并后必须与 ``Client.capabilities()`` 完全一致：状态面
+    缺席核心能力会让调用方漏掉最常用的五项（2026-11-29 审计 R2）。
+    """
+    statuses = {cap: capability_status(cap) for cap in sorted(MIGRATED_CAPABILITIES)}
+    from ..runtime.bindings import DEDICATED_CAPABILITIES  # 本地导入避免环
+
+    for cap in sorted(DEDICATED_CAPABILITIES):
+        if cap in statuses:  # pragma: no cover - 两集合按构造不相交
+            continue
+        statuses[cap] = "alive" if PROVIDERS.available_providers(cap) else "offline"
+    return statuses
 
 
 def preference_order() -> tuple[str, ...]:

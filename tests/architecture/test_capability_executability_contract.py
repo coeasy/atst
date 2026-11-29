@@ -56,6 +56,21 @@ def test_the_catalog_matches_the_public_capability_list() -> None:
     assert public - documented == set(), f"公开面有、账本里没有：{sorted(public - documented)}"
 
 
+def test_the_status_surface_covers_the_public_capability_list() -> None:
+    """``capability_statuses()`` 必须覆盖 ``Client.capabilities()`` 的全部能力（R2）。
+
+    状态面曾经只投影迁移能力（212 项），quotes/bars/snapshot/security_count/
+    security_list 五个核心方法缺席——调用方按状态面判断能力时会漏掉最常用的
+    五项，「发现面 honesty」判据存在盲区。这条判据把两份集合钉成同一个。
+    """
+    from atst import Client
+
+    public = set(Client.capabilities())
+    statuses = set(Client.capability_statuses())
+    assert statuses - public == set(), f"状态面有、公开面没有：{sorted(statuses - public)}"
+    assert public - statuses == set(), f"公开面有、状态面没有：{sorted(public - statuses)}"
+
+
 def test_every_status_is_in_the_declared_closed_set() -> None:
     unknown = {
         entry["name"]: entry["status"]

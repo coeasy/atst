@@ -232,3 +232,24 @@ class TestDomainCaveatReachesTheWire:
     #: :meth:`TestDecodeCaveatWiring.test_clean_page_stays_silent` 钉住公共 API 一条告警
     #: 都不许多发，:func:`tests.unit.test_domain_integrity.test_the_ruler_stays_silent_on_every_other_captured_command`
     #: 钉住全部实采样本。
+    @pytest.mark.parametrize(
+        ("sample_dir", "method"),
+        [
+            ("0x000f_capital_changes_600000/20260902-113153", "capital_changes"),
+            ("0x0010_finance_info_600000/20260831-125354", "finance_info"),
+        ],
+    )
+    def test_strict_refuses_the_same_misaligned_page(self, sample_dir, method) -> None:
+        """R1：``strict=True`` 时同一份错位载荷必须当场拒绝，而不是告警后返回脏数据。
+
+        非严格路径的告警行为由上一条判据钉住；这里钉的是分叉的另一半——
+        ``IntegrityViolation`` 是 fatal，分派器不得降级到 L2/L3 把噪声当数据。
+        """
+        from atst.errors import IntegrityViolation
+
+        cmd, payload = _real_payload(sample_dir)
+        client = TdxClient(pool=_TablePool({cmd: payload}))  # type: ignore[arg-type]
+        with pytest.raises(IntegrityViolation) as info:
+            getattr(client, method)("sh600000", strict=True)
+        assert info.value.context.get("strict") is True, info.value.context
+        assert info.value.context.get("command"), info.value.context

@@ -257,7 +257,9 @@ class _StandardFamilyTemplates(_TrampolineMixin):
             raise ParseError("0x044E 无解析结果", context={"market": market_id})
         return int(result.rows[0].get("count", 0))
 
-    def _t_capital_changes(self, symbol: str) -> Generator[_TrampolineOp, Any, list[CapitalChange]]:
+    def _t_capital_changes(
+        self, symbol: str, *, strict: bool = False
+    ) -> Generator[_TrampolineOp, Any, list[CapitalChange]]:
         """除权除息 / 股本变迁（命令 ``0x000F``）。
 
         请求体（9 字节，✅ 2026-10-21 实测修正）::
@@ -292,12 +294,14 @@ class _StandardFamilyTemplates(_TrampolineMixin):
         body = struct.pack("<HB6s", 1, mkt, code6)
         frame = yield _op_req(CMD["capital_changes"], body, timeout=self.timeout)
         result = self._forward(
-            _client_pkg.dispatch(frame, code=code, market=mkt, family=self.family),
+            _client_pkg.dispatch(frame, code=code, market=mkt, family=self.family, strict=strict),
             f"capital_changes({symbol!r}) {CMD['capital_changes']:#06x} 解码",
         )
         return [_row_to_capital(row) for row in result.rows]
 
-    def _t_finance_info(self, symbol: str) -> Generator[_TrampolineOp, Any, dict[str, Any]]:
+    def _t_finance_info(
+        self, symbol: str, *, strict: bool = False
+    ) -> Generator[_TrampolineOp, Any, dict[str, Any]]:
         """财务基础信息（命令 ``0x0010``）。
 
         请求体（9 字节，✅ 2026-10-21 实测修正）::
@@ -328,7 +332,7 @@ class _StandardFamilyTemplates(_TrampolineMixin):
         body = struct.pack("<HB6s", 1, mkt, code6)
         frame = yield _op_req(CMD["finance_info"], body, timeout=self.timeout)
         result = self._forward(
-            _client_pkg.dispatch(frame, code=code, market=mkt, family=self.family),
+            _client_pkg.dispatch(frame, code=code, market=mkt, family=self.family, strict=strict),
             f"finance_info({symbol!r}) {CMD['finance_info']:#06x} 解码",
         )
         if not result.rows:

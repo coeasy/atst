@@ -18,7 +18,7 @@ from ...codec.primitive import (
     decode_gbk,
 )
 from ...diagnostics import WarningCode, record_warning
-from ...errors import ParseError, ProtocolError
+from ...errors import IntegrityViolation, ParseError, ProtocolError
 from ..commands import Family
 from ..registry import TIER_L2, BaseParser, register_parser
 from ._std7709_common import (
@@ -53,12 +53,27 @@ def _check_record_echo(
     if expect_market is not None and market != int(expect_market):
         problems.append(f"market={market} != 请求 {int(expect_market)}")
     if problems:
-        record_warning(
-            WarningCode.FIELD_OUT_OF_DOMAIN,
+        message = (
             f"{command} {head_label}回声不符（{'；'.join(problems)}）——"
             "请求体的 market/code 顺序或字段布局可能已漂移，字段值不可信"
-            f"（{head_label} market={market} code={code!r}）",
+            f"（{head_label} market={market} code={code!r}）"
         )
+        if ctx.get("strict"):
+            #: R1（2026-11-29 审计）：strict 下回声不符是完整性违规，必须拒绝——
+            #: 错位块头的资本变动/财务记录可能被复权链消费。IntegrityViolation
+            #: 是 fatal，分派器不会降级到 L2/L3 把噪声当数据返回。
+            raise IntegrityViolation(
+                message,
+                context={
+                    "command": command,
+                    "market": market,
+                    "code": code,
+                    "expect_market": expect_market,
+                    "expect_code": expect_code,
+                    "strict": True,
+                },
+            )
+        record_warning(WarningCode.FIELD_OUT_OF_DOMAIN, message)
 
 
 # 0x052D K 线                                      ✅ golden-verified

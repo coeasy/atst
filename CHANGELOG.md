@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **连接池持锁做磁盘 I/O 的全池死锁**（2026-11-29 审计 R9，P0）：后台测速线程曾在池锁内调用 `RankingStore().update()`（load→merge→save 的同步临时文件 + fsync + rename）。落盘一旦被拖住（慢盘 / 杀毒扫描 / 受限目录），池锁被长期持有，**所有请求线程全部卡死在等锁上**——真机复现为整批请求无限挂起。排名持久化现在移出池锁（账本自带内部锁，fail-open），池锁内只做代际校验与内存观测回写。
+- **发现面两接口能力集不一致**（2026-11-29 审计 R2，P0）：`capabilities()` 217 项 vs `capability_statuses()` 212 项——quotes / bars / snapshot / security_count / security_list 五个核心方法缺席状态面，调用方按状态面判断能力会漏掉最常用的五项。`capability_statuses()` 现在覆盖全部公开能力（核心能力按「存在可运营 Provider ⇒ alive」判定，与发现面同一口径），并有契约测试把两份集合钉成同一个。
+- **0x000F/0x0010 回声不符 strict 拒绝**（2026-11-29 审计 R1，P0）：`capital_changes` / `finance_info` 新增 `strict` 开关（默认 `False` 保持告警兼容）。`strict=True` 时块头回声不符抛 `IntegrityViolation`（E3042，fatal 不降级）——错位块头的资本变动/财务记录此前会带着告警进入复权链消费。
+- **回放 fixture 漂移**（2026-11-29 审计 R8）：`test_request_chain_health` 的回放输入钉死到显式样本目录；旧实现取「最新」抓包，新增采集会静默换掉既有回归测试的输入。
 - **FLOAT32 档案写回**（阶段 1，P0）：`.day` 写回按 `price_encoding` 分别生成 uint32 / float32 价格字节，自定义 `YYYYMMDD+FLOAT32` 档案不再 `struct.error`；UINT32 旧样本字节逐字节不变。
 - **`.day` 原子写**（阶段 1）：追加与补洞统一走同目录临时文件 + `fsync` + `os.replace`，并按路径加写锁；写入异常/模拟崩溃不再损坏原文件，并发写不串记录。
 - **显式选源不再换源**（阶段 1）：`history(source="sina", adjust=...)` 明确报不支持，不再静默改选东财；未知 source 报 `ValidationError`。

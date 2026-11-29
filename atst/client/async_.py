@@ -267,13 +267,13 @@ class AsyncTdxClient(_ClientMixin):
         """某市场的证券总数（命令 ``0x044E``）。"""
         return await self._adrive(self._t_security_count(market))
 
-    async def capital_changes(self, symbol: str) -> list[Any]:
+    async def capital_changes(self, symbol: str, *, strict: bool = False) -> list[Any]:
         """除权除息 / 股本变迁（命令 ``0x000F``）。"""
-        return await self._adrive(self._t_capital_changes(symbol))
+        return await self._adrive(self._t_capital_changes(symbol, strict=strict))
 
-    async def finance_info(self, symbol: str) -> dict[str, Any]:
+    async def finance_info(self, symbol: str, *, strict: bool = False) -> dict[str, Any]:
         """财务基础信息（命令 ``0x0010``；F1 语义化，对齐同步版）。"""
-        return await self._adrive(self._t_finance_info(symbol))
+        return await self._adrive(self._t_finance_info(symbol, strict=strict))
 
     async def minute_today(self, symbol: str) -> list[Any]:
         """当日分时数据（命令 ``0x0537``，✅ L1 / verified；请求体市场在前）。"""

@@ -568,8 +568,16 @@ class ConnectionPool:
                         )
                         return
                     _apply_probe_observations(snapshot, results, family=family)
-                    if family == Family.STANDARD:
-                        RankingStore().update(rank_hosts(results))
+                    persist_ranking = family == Family.STANDARD
+                #: 死锁修复（2026-11-29 审计）：``RankingStore().update()`` 内部是
+                #: load→merge→save 的同步文件 I/O（临时文件 + fsync + rename）。
+                #: 它曾经发生在 ``self._lock`` 之内——一旦落盘被拖住（慢盘 / 杀毒
+                #: 扫描 / 受限目录），池锁被长期持有，所有请求线程全部卡死在
+                #: ``_slot_is_current`` 等锁上（真机复现：整批请求无限挂起）。
+                #: 排名账本是 fail-open 的优化路径，有自己的内部锁，锁外持久化
+                #: 最多让这份观测晚一点可见，不该拿全池的可用性换。
+                if persist_ranking:
+                    RankingStore().update(rank_hosts(results))
             except Exception as exc:  # pragma: no cover - 优化路径必须 fail-open
                 _LOG.warning("后台测速失败: %s", exc)
 

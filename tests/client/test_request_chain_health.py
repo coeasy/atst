@@ -50,11 +50,25 @@ from tests.transport.fake_server import FakeTdxServer
 _GOLDEN = Path(__file__).resolve().parents[1] / "golden" / "quotation"
 
 
+#: R8（2026-11-29 审计）：回放输入钉死到显式样本目录。旧实现取「最新」抓包，
+#: 新增采集会静默换掉既有回归测试的输入——判据漂移没有任何告警。
+_PINNED_SAMPLES = {
+    "0x0530_realtime_quote_600519": "20261122-100842",
+    "0x052d_security_bars_600000_cat4": "20261122-100842",
+    "0x0537_minute_today_600000": "20261122-100842",
+    "0x0fc5_trade_today_600000": "20261122-100842",
+    "0x044e_security_count_market1": "20261122-100842",
+    "0x0010_finance_info_600000": "20261122-100842",
+    "0x000f_capital_changes_600000": "20261021-215808",
+}
+
+
 def _payload(directory: str) -> bytes:
-    """取该 golden 样本最新一次抓包的 payload。"""
-    samples = sorted((_GOLDEN / directory).glob("20*"))
-    assert samples, f"golden 样本缺失: {directory}"
-    return (samples[-1] / "payload.bin").read_bytes()
+    """读该 golden 样本**钉死目录**的 payload（新增采集不再改变回放输入）。"""
+    pinned = _PINNED_SAMPLES[directory]
+    path = _GOLDEN / directory / pinned / "payload.bin"
+    assert path.is_file(), f"钉死的 golden 样本缺失: {directory}/{pinned}"
+    return path.read_bytes()
 
 
 _QUOTE = _payload("0x0530_realtime_quote_600519")

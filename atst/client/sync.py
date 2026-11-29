@@ -479,11 +479,11 @@ class TdxClient(_ClientMixin):
     def security_count(self, market: int | str = 0) -> int:
         return self._drive(self._t_security_count(market))
 
-    def capital_changes(self, symbol: str) -> list[Any]:
-        return self._drive(self._t_capital_changes(symbol))
+    def capital_changes(self, symbol: str, *, strict: bool = False) -> list[Any]:
+        return self._drive(self._t_capital_changes(symbol, strict=strict))
 
-    def finance_info(self, symbol: str) -> dict[str, Any]:
-        return self._drive(self._t_finance_info(symbol))
+    def finance_info(self, symbol: str, *, strict: bool = False) -> dict[str, Any]:
+        return self._drive(self._t_finance_info(symbol, strict=strict))
 
     def minute_today(self, symbol: str) -> list[Any]:
         return self._drive(self._t_minute_today(symbol))
