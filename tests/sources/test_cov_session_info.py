@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from atst.errors import WebSourceError
-from atst.sources._session_info import CorporateSessionMixin, FundFlowSessionMixin
+from atst.sources.session import web_session
 
 pytestmark = pytest.mark.unit
 
@@ -88,11 +88,11 @@ def test_fund_flow_methods_delegate(monkeypatch: pytest.MonkeyPatch, _shared: An
         fetch_flow=[{"main_net": 1}],
         fetch_history=[{"date": "2026-11-24"}],
     )
-    assert FundFlowSessionMixin.fund_flow(["600519", "000001"]) == [{"main_net": 1}]
-    assert FundFlowSessionMixin.fund_flow_history("600519", period="week", count=5) == [
+    assert web_session("sina").fund_flow(["600519", "000001"]) == [{"main_net": 1}]
+    assert web_session("sina").fund_flow_history("600519", period="week", count=5) == [
         {"date": "2026-11-24"}
     ]
-    assert FundFlowSessionMixin.big_order_flow("600519") == {"main_net": 1}
+    assert web_session("sina").big_order_flow("600519") == {"main_net": 1}
 
     flow, history, single = _Fake.instances
     assert flow.client is _shared
@@ -104,7 +104,7 @@ def test_fund_flow_methods_delegate(monkeypatch: pytest.MonkeyPatch, _shared: An
 
 def test_big_order_flow_empty_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
     _install(monkeypatch, "atst.sources.fundflow", "EastmoneyFundFlowSource", fetch_flow=[])
-    assert FundFlowSessionMixin.big_order_flow("600519") is None
+    assert web_session("sina").big_order_flow("600519") is None
 
 
 def test_limit_pool_and_stock_changes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -117,10 +117,8 @@ def test_limit_pool_and_stock_changes(monkeypatch: pytest.MonkeyPatch) -> None:
         "EastmoneyStockChangesSource",
         fetch_changes=[{"code": "600186"}],
     )
-    assert FundFlowSessionMixin.limit_pool("dt", date="20261124", page=2, limit=5) == [
-        {"code": "1"}
-    ]
-    assert FundFlowSessionMixin.stock_changes((8201,), page=2, size=10) == [{"code": "600186"}]
+    assert web_session("sina").limit_pool("dt", date="20261124", page=2, limit=5) == [{"code": "1"}]
+    assert web_session("sina").stock_changes((8201,), page=2, size=10) == [{"code": "600186"}]
 
     pool, changes = _Fake.instances
     assert pool.calls == [("fetch_pool", ("dt",), {"date": "20261124", "page": 2, "limit": 5})]
@@ -155,7 +153,7 @@ def test_limit_up_ladder_aggregates_totals_and_distribution(
 
     pool = Pool()
     monkeypatch.setattr("atst.sources.fundflow.EastmoneyLimitPoolSource", lambda: pool)
-    ladder = FundFlowSessionMixin.limit_up_ladder(date="20261124")
+    ladder = web_session("sina").limit_up_ladder(date="20261124")
     assert ladder.limit_up_count == 5  # 取池 total，不是 len(rows)
     assert ladder.limit_down_count == 2
     assert ladder.broken_count == 1
@@ -180,7 +178,7 @@ def test_limit_up_ladder_empty_pools_are_zero(monkeypatch: pytest.MonkeyPatch) -
             self.closed = True
 
     monkeypatch.setattr("atst.sources.fundflow.EastmoneyLimitPoolSource", Pool)
-    ladder = FundFlowSessionMixin.limit_up_ladder()
+    ladder = web_session("sina").limit_up_ladder()
     assert (ladder.limit_up_count, ladder.limit_down_count, ladder.broken_count) == (0, 0, 0)
     assert ladder.broken_rate == 0.0
     assert ladder.highest_board == 0
@@ -209,7 +207,7 @@ def test_market_breadth_counts_and_pool_totals(monkeypatch: pytest.MonkeyPatch) 
 
     pool = Pool()
     monkeypatch.setattr("atst.sources.fundflow.EastmoneyLimitPoolSource", lambda: pool)
-    breadth = FundFlowSessionMixin.market_breadth(market="all_a", limit=5000)
+    breadth = web_session("sina").market_breadth(market="all_a", limit=5000)
     assert (breadth.up, breadth.down, breadth.flat, breadth.total) == (1, 1, 2, 4)
     assert (breadth.limit_up, breadth.limit_down, breadth.broken) == (3, 1, 2)
     assert breadth.limit_up_ratio == pytest.approx(3 / 4)
@@ -236,11 +234,11 @@ def test_sina_fund_flow_and_northbound(monkeypatch: pytest.MonkeyPatch) -> None:
         "EastmoneyNorthboundSource",
         fetch_northbound=[{"day": "1"}],
     )
-    assert FundFlowSessionMixin.sina_fund_flow("600519", page=2, size=5) == [{"date": "2026-11-24"}]
-    assert FundFlowSessionMixin.sina_board_fund_flow("new_dzxx", page=3, size=6) == [
+    assert web_session("sina").sina_fund_flow("600519", page=2, size=5) == [{"date": "2026-11-24"}]
+    assert web_session("sina").sina_board_fund_flow("new_dzxx", page=3, size=6) == [
         {"date": "2026-11-24"}
     ]
-    assert FundFlowSessionMixin.northbound() == [{"day": "1"}]
+    assert web_session("sina").northbound() == [{"day": "1"}]
 
     stock, board, north = _Fake.instances
     assert stock.calls == [("fetch_stock_flow", ("600519",), {"page": 2, "size": 5})]
@@ -273,12 +271,12 @@ def test_profile_notices_reports_shareholders(monkeypatch: pytest.MonkeyPatch) -
         fetch_holder_num=[{"num": 1}],
     )
 
-    assert CorporateSessionMixin.profile("600519") == {"code": "600519"}
-    assert CorporateSessionMixin.notices(["600519", "000001"], page=2, size=5) == [{"id": 1}]
-    assert CorporateSessionMixin.reports("600519", page=3, size=6) == [{"id": 2}]
-    assert CorporateSessionMixin.shareholders("600519", size=3) == [{"name": "茅台集团"}]
-    assert CorporateSessionMixin.free_holders("600519", size=4) == [{"name": "茅台集团"}]
-    assert CorporateSessionMixin.holder_num("600519", size=7) == [{"num": 1}]
+    assert web_session("sina").profile("600519") == {"code": "600519"}
+    assert web_session("sina").notices(["600519", "000001"], page=2, size=5) == [{"id": 1}]
+    assert web_session("sina").reports("600519", page=3, size=6) == [{"id": 2}]
+    assert web_session("sina").shareholders("600519", size=3) == [{"name": "茅台集团"}]
+    assert web_session("sina").free_holders("600519", size=4) == [{"name": "茅台集团"}]
+    assert web_session("sina").holder_num("600519", size=7) == [{"num": 1}]
 
     profile, notice, research, holder, free, holder_num = _Fake.instances
     assert profile.calls == [("fetch_profile", ("600519",), {})]
@@ -311,17 +309,15 @@ def test_block_unlock_performance_forecast_ipo(monkeypatch: pytest.MonkeyPatch) 
     )
     _install(monkeypatch, "atst.sources.corporate", "EastmoneyIpoSource", fetch_ipo=[{"id": 5}])
 
-    assert CorporateSessionMixin.block_trades("600519", date="2026-11-24", size=5) == [{"id": 1}]
-    assert CorporateSessionMixin.unlocks(
-        "600519", begin="2026-01-01", end="2026-12-31", size=6
-    ) == [{"id": 2}]
-    assert CorporateSessionMixin.performance("600519", report_date="2026-06-30", size=7) == [
+    assert web_session("sina").block_trades("600519", date="2026-11-24", size=5) == [{"id": 1}]
+    assert web_session("sina").unlocks("600519", begin="2026-01-01", end="2026-12-31", size=6) == [
+        {"id": 2}
+    ]
+    assert web_session("sina").performance("600519", report_date="2026-06-30", size=7) == [
         {"id": 3}
     ]
-    assert CorporateSessionMixin.forecast("600519", report_date="2026-06-30", size=8) == [{"id": 4}]
-    assert CorporateSessionMixin.ipo_calendar(apply_date="2026-11-24", page=2, size=9) == [
-        {"id": 5}
-    ]
+    assert web_session("sina").forecast("600519", report_date="2026-06-30", size=8) == [{"id": 4}]
+    assert web_session("sina").ipo_calendar(apply_date="2026-11-24", page=2, size=9) == [{"id": 5}]
 
     block, unlock, perf, forecast, ipo = _Fake.instances
     assert block.calls == [
@@ -354,10 +350,10 @@ def test_longhu_and_news_single_page(monkeypatch: pytest.MonkeyPatch) -> None:
         "SinaNewsSource",
         fetch_news=[{"title": "t", "datetime": "2026-11-24 10:00", "url": "u", "tag": ""}],
     )
-    assert CorporateSessionMixin.longhu(date="2026-11-24", symbol="sh600519", page=2, size=5) == [
+    assert web_session("sina").longhu(date="2026-11-24", symbol="sh600519", page=2, size=5) == [
         {"code": "600519"}
     ]
-    assert CorporateSessionMixin.news("600519", page=2, num=5, tag="研报", pages=1) == [
+    assert web_session("sina").news("600519", page=2, num=5, tag="研报", pages=1) == [
         {"title": "t", "datetime": "2026-11-24 10:00", "url": "u", "tag": ""}
     ]
 
@@ -382,7 +378,7 @@ def test_news_multi_page_dedupes_and_stops_on_empty(monkeypatch: pytest.MonkeyPa
         return pages.get(page, [])
 
     _install(monkeypatch, "atst.sources.news", "SinaNewsSource", fetch_news=fetch_news)
-    out = CorporateSessionMixin.news("600519", num=2, pages=3)
+    out = web_session("sina").news("600519", num=2, pages=3)
     assert out == [a, b]  # 跨页/页内去重
     assert calls == [1, 2]  # 第 2 页空 → 提前终止
     assert _Fake.instances[0].closed is True
@@ -399,7 +395,7 @@ def test_news_multi_page_stops_on_short_page(monkeypatch: pytest.MonkeyPatch) ->
         return [a]
 
     _install(monkeypatch, "atst.sources.news", "SinaNewsSource", fetch_news=fetch_news)
-    assert CorporateSessionMixin.news("600519", num=2, pages=3) == [a]
+    assert web_session("sina").news("600519", num=2, pages=3) == [a]
     assert calls == [1]  # 不足 num 条 → 不再翻页
 
 
@@ -417,7 +413,7 @@ def test_news_multi_page_full_pages(monkeypatch: pytest.MonkeyPatch) -> None:
         return pages.get(page, [])
 
     _install(monkeypatch, "atst.sources.news", "SinaNewsSource", fetch_news=fetch_news)
-    out = CorporateSessionMixin.news("600519", num=2, pages=3)
+    out = web_session("sina").news("600519", num=2, pages=3)
     assert [r["title"] for r in out] == ["T1", "T2", "T3", "T4", "T5", "T6"]
     assert calls == [1, 2, 3]
 
@@ -446,13 +442,13 @@ def test_breaking_news_theme_concept_and_hk_announcements(monkeypatch: pytest.Mo
         fetch_hk_announcements=[{"id": 2}],
     )
 
-    assert CorporateSessionMixin.breaking_news(limit=3, channel="global-channel") == [{"id": 1}]
+    assert web_session("sina").breaking_news(limit=3, channel="global-channel") == [{"id": 1}]
     # 空 symbol/date 翻译成 None（“全部/最新”）
-    assert CorporateSessionMixin.theme_attribution("", date="", limit=5) == [{"board": "白酒"}]
-    assert CorporateSessionMixin.concept_members("BK1", date="2026-11-24", limit=9) == [
+    assert web_session("sina").theme_attribution("", date="", limit=5) == [{"board": "白酒"}]
+    assert web_session("sina").concept_members("BK1", date="2026-11-24", limit=9) == [
         {"code": "600519"}
     ]
-    assert CorporateSessionMixin.hk_announcements("", limit=10, start_date="", end_date="") == [
+    assert web_session("sina").hk_announcements("", limit=10, start_date="", end_date="") == [
         {"id": 2}
     ]
 
@@ -478,16 +474,16 @@ def test_breaking_news_theme_concept_and_hk_announcements(monkeypatch: pytest.Mo
 # datacenter 直查
 # --------------------------------------------------------------------------- #
 def test_dc_reports_and_query_filter_translation(monkeypatch: pytest.MonkeyPatch) -> None:
-    reports = CorporateSessionMixin.dc_reports()
+    reports = web_session("sina").dc_reports()
     assert reports["board_attribution"] == "RPT_F10_CORETHEME_BOARDTYPE"
 
     _install(
         monkeypatch, "atst.sources.corporate", "EastmoneyDataCenterSource", fetch_rows=[{"r": 1}]
     )
-    assert CorporateSessionMixin.dc_query("unknown_report", symbol="sh600519") == [{"r": 1}]
-    assert CorporateSessionMixin.dc_query("ipo", symbol="sh600519") == [{"r": 1}]
-    assert CorporateSessionMixin.dc_query("ipo", page=3, size=4) == [{"r": 1}]
-    assert CorporateSessionMixin.dc_query(
+    assert web_session("sina").dc_query("unknown_report", symbol="sh600519") == [{"r": 1}]
+    assert web_session("sina").dc_query("ipo", symbol="sh600519") == [{"r": 1}]
+    assert web_session("sina").dc_query("ipo", page=3, size=4) == [{"r": 1}]
+    assert web_session("sina").dc_query(
         "performance", symbol="600519", filters=['REPORT_DATE="2026-06-30"'], page=2, size=5
     ) == [{"r": 1}]
 
@@ -517,7 +513,7 @@ def test_upstream_error_propagates_and_closes(monkeypatch: pytest.MonkeyPatch) -
         fetch_profile=WebSourceError("profile upstream down", context={"source": "eastmoney"}),
     )
     with pytest.raises(WebSourceError, match="upstream down") as caught:
-        CorporateSessionMixin.profile("600519")
+        web_session("sina").profile("600519")
     assert caught.value.code == "E7000"
     assert _Fake.instances[0].closed is True
 
@@ -525,5 +521,5 @@ def test_upstream_error_propagates_and_closes(monkeypatch: pytest.MonkeyPatch) -
 def test_empty_payload_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
     _install(monkeypatch, "atst.sources.corporate", "EastmoneyNoticeSource", fetch_notices=[])
     _install(monkeypatch, "atst.sources.fundflow", "EastmoneyStockChangesSource", fetch_changes=[])
-    assert CorporateSessionMixin.notices(["600519"]) == []
-    assert FundFlowSessionMixin.stock_changes() == []
+    assert web_session("sina").notices(["600519"]) == []
+    assert web_session("sina").stock_changes() == []

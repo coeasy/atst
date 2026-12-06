@@ -46,16 +46,31 @@ def upstream_for(meta: Any) -> str:
     """``web_session`` 后端的真实出数源（P1-4：provider 身份修复）。
 
     ``provider`` 是路由事实（选了 derived），绑定表里的 ``source`` 才是量纲/口径
-    事实（数据其实是 sina 给的）。绑定缺 source 时回退 ``"sina"``，与执行分派
-    的同一处缺省一致；非 ``web_session`` 后端没有聚合转手，返回空串——调用方
-    以 ``or None`` 折成 ``Provenance.upstream=None``（出处与 provider 同源）。
-    执行（``WebQuoteSession`` 构造）与溯源（``executor.execute`` →
-    ``Provenance.upstream``）读同一份规则，不再各抄一遍。
+    事实（数据其实是 sina 给的）。非 ``web_session`` 后端没有聚合转手，返回空串——
+    调用方以 ``or None`` 折成 ``Provenance.upstream=None``（出处与 provider 同源）。
+
+    2026-12 复审 D3：过去 ``source`` 缺失时静默回落 ``"sina"``，等于给一条没登记来源的
+    绑定发了一张"数据来自新浪"的通行证。声明期 :func:`atst.providers._validate_binding`
+    已经拒绝这种绑定，这里再 fail-closed 一次——两条路径读同一份规则，不再各留一个默认值。
     """
 
     if meta.backend != "web_session":
         return ""
-    return str(getattr(meta, "source", "") or "sina")
+    source = str(getattr(meta, "source", "") or "").strip()
+    if not source:
+        from ..errors import CompatibilityError
+
+        raise CompatibilityError(
+            f"provider {getattr(meta, 'provider', '')!r} 的 web_session 绑定缺少 source："
+            "溯源必须由绑定显式登记出数源，不允许回落默认值",
+            context={
+                "provider": getattr(meta, "provider", ""),
+                "channel": getattr(meta, "channel", ""),
+                "capability": getattr(meta, "capability", ""),
+                "phase": "provenance",
+            },
+        )
+    return source
 
 
 def _migrated_capability(executor, plan: QueryPlan) -> Any:

@@ -80,6 +80,7 @@ __all__ = [
     "CNINFO",
     "THS",
     "WALLSTREET",
+    "LOCAL_SOURCE",
 ]
 
 SINA = "sina"
@@ -143,6 +144,14 @@ CNINFO = "cninfo"
 THS = "ths"
 #: 华尔街见闻（wallstreetcn）快讯流（api-one.wallstcn.com/apiv1/content/lives）
 WALLSTREET = "wallstreet"
+#: 没有 HTTP 传输层的"源"：进程内静态表（``dc_reports`` / ``index_list`` /
+#: ``trade_calendar``）。
+#:
+#: 它**不是** :data:`KNOWN_SOURCES` 的成员——那里 spec 与 adapter 必须一一对应
+#: （``tests/sources/test_registry_consistency.py``）——只作为
+#: ``Provenance.upstream`` 的溯源标记存在：这些能力确实没有上游，说"数据来自
+#: 新浪"才是假话。会话层接受这个源名，但 ``_c`` 明确拒绝为它建传输。
+LOCAL_SOURCE = "builtin"
 
 
 @dataclass(frozen=True)
@@ -166,7 +175,14 @@ class SourceSpec:
     needs_cookie: bool = False
     #: 默认限流（req/s）
     default_rate: int = 5
-    #: 支持的能力
+    #: 源侧能力词表（``quote`` / ``kline`` / ``rank`` …）。
+    #:
+    #: 注意：这是 **sources 层的独立词表**，不是内核路由用的能力名
+    #: （内核用 ``quotes`` / ``bars`` / ``board_rank`` …）。两套词的桥梁由
+    #: ``tests/sources/test_registry_consistency.py`` 对拍（quotes↔quote 等），
+    #: 运行时路由只读 :mod:`atst.providers` 的绑定表——本字段不参与分派。
+    #: 保留它是因为它是**独立手写账本**：若改成从绑定表派生，audit 会两侧同源、
+    #: 永远为绿（复审 A2 的告警）。新增源时必须同时更新这里与 Provider 绑定。
     capabilities: tuple[str, ...] = ("quote",)
     notes: str = ""
 

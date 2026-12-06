@@ -31,7 +31,7 @@ from atst.sources.governance import (
     EastmoneyRatingForecastSource,
     EastmoneyShareholderChangeSource,
 )
-from atst.sources.session import WebQuoteSession
+from atst.sources.session import WebQuoteSession, web_session
 
 pytestmark = pytest.mark.unit
 
@@ -790,9 +790,8 @@ class TestWhitelistExtension:
             assert CorporateSessionMixin._DC_SYMBOL_FILTER_KEYS[alias] == "SECURITY_CODE"
 
     def test_dc_reports_exposes_new_aliases(self) -> None:
-        from atst.sources._session_info import CorporateSessionMixin
 
-        reports = CorporateSessionMixin.dc_reports()
+        reports = web_session("sina").dc_reports()
         assert reports == VALID_REPORTS
         assert "rating_forecast" in reports
 
@@ -817,7 +816,7 @@ class TestFundamentalMixinChain:
 
         monkeypatch.setattr(mix, "_shared_http", lambda: FakeHttpClient(**self._bodies()))
 
-        m = mix.FundamentalSessionMixin
+        m = web_session("sina")
         assert len(m.balance_sheet("600519")) == 2
         assert len(m.income_sheet("600519")) == 1
         assert len(m.cash_flow("600519")) == 1

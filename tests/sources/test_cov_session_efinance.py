@@ -15,12 +15,8 @@ from typing import Any
 import pytest
 
 from atst.errors import WebSourceError
-from atst.sources._session_efinance import (
-    DerivativeSessionMixin,
-    FundMobSessionMixin,
-    StockEfinanceMixin,
-)
 from atst.sources.corporate import VALID_REPORTS
+from atst.sources.session import web_session
 
 pytestmark = pytest.mark.unit
 
@@ -89,7 +85,7 @@ def test_stock_base_info_isolates_single_failure(
         return {"code": code}
 
     _install(monkeypatch, "EastmoneyProfileSource", fetch_profile=fetch_profile)
-    rows = StockEfinanceMixin.stock_base_info(["600519", "bad", "000001"])
+    rows = web_session("sina").stock_base_info(["600519", "bad", "000001"])
     assert rows == [{"code": "600519"}, {"code": "000001"}]
     inst = _Fake.instances[0]
     assert inst.client is _shared
@@ -99,7 +95,7 @@ def test_stock_base_info_isolates_single_failure(
 
 def test_stock_all_performance_forces_all_pages(monkeypatch: pytest.MonkeyPatch) -> None:
     _install(monkeypatch, "EastmoneyPerformanceSource", fetch_performance=[{"code": "600519"}])
-    out = StockEfinanceMixin.stock_all_performance("2026-06-30")
+    out = web_session("sina").stock_all_performance("2026-06-30")
     assert out == [{"code": "600519"}]
     inst = _Fake.instances[0]
     assert inst.calls == [
@@ -118,7 +114,7 @@ def test_stock_report_dates_dedupes_sorts_and_clamps(monkeypatch: pytest.MonkeyP
         {"REPORTDATE": "2024-09-30"},
     ]
     _install(monkeypatch, "EastmoneyDataCenterSource", fetch_rows=rows)
-    dates = StockEfinanceMixin.stock_report_dates()
+    dates = web_session("sina").stock_report_dates()
     assert dates == ["2026-06-30", "2025-12-31", "2024-09-30"]
 
     inst = _Fake.instances[0]
@@ -138,9 +134,9 @@ def test_stock_report_dates_dedupes_sorts_and_clamps(monkeypatch: pytest.MonkeyP
     assert inst.closed is True
 
     # 下限 1 / 上限 500
-    StockEfinanceMixin.stock_report_dates(limit=0)
+    web_session("sina").stock_report_dates(limit=0)
     assert _Fake.instances[1].calls[0][2]["size"] == 1
-    StockEfinanceMixin.stock_report_dates(limit=9999)
+    web_session("sina").stock_report_dates(limit=9999)
     assert _Fake.instances[2].calls[0][2]["size"] == 500
 
 
@@ -165,7 +161,7 @@ def test_ipo_review_maps_fields_with_fallbacks(monkeypatch: pytest.MonkeyPatch) 
         {},
     ]
     _install(monkeypatch, "EastmoneyDataCenterSource", fetch_rows=rows)
-    out = StockEfinanceMixin.ipo_review(page=2, size=10)
+    out = web_session("sina").ipo_review(page=2, size=10)
     assert out == [
         {
             "code": "001",
@@ -213,8 +209,8 @@ def test_fund_base_info_multi_isolates_failure(monkeypatch: pytest.MonkeyPatch) 
         return {"code": code}
 
     _install(monkeypatch, "FundMobSource", fetch_base_info=fetch_base_info)
-    assert FundMobSessionMixin.fund_base_info("161725") == {"code": "161725"}
-    assert FundMobSessionMixin.fund_base_info_multi(["161725", "bad", "161726"]) == [
+    assert web_session("sina").fund_base_info("161725") == {"code": "161725"}
+    assert web_session("sina").fund_base_info_multi(["161725", "bad", "161726"]) == [
         {"code": "161725"},
         {"code": "161726"},
     ]
@@ -232,14 +228,14 @@ def test_fund_detail_methods_delegate(monkeypatch: pytest.MonkeyPatch) -> None:
         fetch_industry_distribution=[{"industry": "制造"}],
         fetch_public_dates=["2026-06-30"],
     )
-    assert FundMobSessionMixin.fund_manager("161725") == {"manager": "王平"}
-    assert FundMobSessionMixin.fund_holdings("161725", dates=["2026-06-30"]) == [{"code": "600519"}]
-    assert FundMobSessionMixin.fund_period_change("161725") == [{"period": "1y"}]
-    assert FundMobSessionMixin.fund_asset_allocation("161725", dates="2026-06-30") == [
+    assert web_session("sina").fund_manager("161725") == {"manager": "王平"}
+    assert web_session("sina").fund_holdings("161725", dates=["2026-06-30"]) == [{"code": "600519"}]
+    assert web_session("sina").fund_period_change("161725") == [{"period": "1y"}]
+    assert web_session("sina").fund_asset_allocation("161725", dates="2026-06-30") == [
         {"stock": 85.3}
     ]
-    assert FundMobSessionMixin.fund_industry_distribution("161725") == [{"industry": "制造"}]
-    assert FundMobSessionMixin.fund_public_dates("161725") == ["2026-06-30"]
+    assert web_session("sina").fund_industry_distribution("161725") == [{"industry": "制造"}]
+    assert web_session("sina").fund_public_dates("161725") == ["2026-06-30"]
 
     holdings = _Fake.instances[1]
     assert holdings.calls == [("fetch_holdings", ("161725",), {"dates": ["2026-06-30"]})]
@@ -258,12 +254,12 @@ def test_futures_methods_delegate(monkeypatch: pytest.MonkeyPatch) -> None:
         fetch_kline=[{"close": 1}],
         fetch_deal_detail=[{"price": 1}],
     )
-    assert DerivativeSessionMixin.futures_base_info() == [{"code": "rb2601"}]
-    assert DerivativeSessionMixin.futures_realtime("rb2601") == {"code": "rb2601"}
-    assert DerivativeSessionMixin.futures_kline("rb2601", period="week", count=5, adjust="qfq") == [
+    assert web_session("sina").futures_base_info() == [{"code": "rb2601"}]
+    assert web_session("sina").futures_realtime("rb2601") == {"code": "rb2601"}
+    assert web_session("sina").futures_kline("rb2601", period="week", count=5, adjust="qfq") == [
         {"close": 1}
     ]
-    assert DerivativeSessionMixin.futures_trades("rb2601", max_count=50) == [{"price": 1}]
+    assert web_session("sina").futures_trades("rb2601", max_count=50) == [{"price": 1}]
 
     kline = _Fake.instances[2]
     assert kline.calls == [
@@ -282,11 +278,9 @@ def test_options_methods_delegate(monkeypatch: pytest.MonkeyPatch) -> None:
         fetch_snapshot={"code": "10008888"},
         fetch_trends=[],
     )
-    assert DerivativeSessionMixin.options_list(market="10", size=20, page=2) == [
-        {"code": "10008888"}
-    ]
-    assert DerivativeSessionMixin.options_snapshot("10008888") == {"code": "10008888"}
-    assert DerivativeSessionMixin.options_trends("10008888", ndays=5) == []
+    assert web_session("sina").options_list(market="10", size=20, page=2) == [{"code": "10008888"}]
+    assert web_session("sina").options_snapshot("10008888") == {"code": "10008888"}
+    assert web_session("sina").options_trends("10008888", ndays=5) == []
 
     listing = _Fake.instances[0]
     assert listing.calls == [("fetch_contract_list", (), {"market": "10", "size": 20, "page": 2})]
@@ -307,15 +301,15 @@ def test_bond_methods_delegate(monkeypatch: pytest.MonkeyPatch) -> None:
         fetch_today_bill=None,
         fetch_deal_detail=[{"price": 1}],
     )
-    assert DerivativeSessionMixin.bond_realtime(["113001"]) == [{"code": "113001"}]
-    assert DerivativeSessionMixin.bond_base_info(["113001"]) == [{"code": "113001"}]
-    assert DerivativeSessionMixin.bond_all_base_info() == [{"code": "113001"}]
-    assert DerivativeSessionMixin.bond_kline("113001", period="week", count=3, adjust="hfq") == [
+    assert web_session("sina").bond_realtime(["113001"]) == [{"code": "113001"}]
+    assert web_session("sina").bond_base_info(["113001"]) == [{"code": "113001"}]
+    assert web_session("sina").bond_all_base_info() == [{"code": "113001"}]
+    assert web_session("sina").bond_kline("113001", period="week", count=3, adjust="hfq") == [
         {"close": 1}
     ]
-    assert DerivativeSessionMixin.bond_history_bill("113001", count=5) == [{"net": 1}]
-    assert DerivativeSessionMixin.bond_today_bill("113001") is None
-    assert DerivativeSessionMixin.bond_trades("113001", max_count=8) == [{"price": 1}]
+    assert web_session("sina").bond_history_bill("113001", count=5) == [{"net": 1}]
+    assert web_session("sina").bond_today_bill("113001") is None
+    assert web_session("sina").bond_trades("113001", max_count=8) == [{"price": 1}]
 
     kline = _Fake.instances[3]
     assert kline.calls == [
@@ -335,7 +329,7 @@ def test_upstream_error_propagates_and_closes(monkeypatch: pytest.MonkeyPatch) -
         fetch_realtime=WebSourceError("futures upstream down", context={"source": "eastmoney"}),
     )
     with pytest.raises(WebSourceError, match="upstream down") as caught:
-        DerivativeSessionMixin.futures_realtime("rb2601")
+        web_session("sina").futures_realtime("rb2601")
     assert caught.value.code == "E7000"
     assert _Fake.instances[0].closed is True
 
@@ -344,6 +338,6 @@ def test_empty_payload_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
     _install(monkeypatch, "EastmoneyFuturesSource", fetch_base_info=[])
     _install(monkeypatch, "EastmoneyOptionsSource", fetch_trends=[])
     _install(monkeypatch, "EastmoneyBondSource", fetch_today_bill=None)
-    assert DerivativeSessionMixin.futures_base_info() == []
-    assert DerivativeSessionMixin.options_trends("10008888") == []
-    assert DerivativeSessionMixin.bond_today_bill("113001") is None
+    assert web_session("sina").futures_base_info() == []
+    assert web_session("sina").options_trends("10008888") == []
+    assert web_session("sina").bond_today_bill("113001") is None

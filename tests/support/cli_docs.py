@@ -108,6 +108,9 @@ def _landing(fn: Any) -> str:
         return "本地清单"
     if "__version__" in idents:
         return "元信息"
+    if "capability_schema" in seen:
+        #: 能力契约查询（``atst schema``）：只读声明面，按构造碰不到内核。
+        return "元信息"
     if "Client" in seen:
         return "内核·typed" if "Client" in names else "元信息"
     raise AssertionError(f"{getattr(fn, '__name__', fn)} 的落点不在词汇表里——先扩判据，别猜")

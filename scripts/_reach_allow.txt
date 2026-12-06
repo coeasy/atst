@@ -21,3 +21,7 @@ atst.charset.encoding  # 探测实现（`CANDIDATE_ENCODINGS`/`DEFAULT_PRIORITY`
 
 # --- 契约/守卫资产：由架构测试消费，生产链路零 import（登记评审后豁免）---
 atst.providers.contract  # Provider 隔离契约（`ProviderIdentity`/`ProviderCapabilityContract`/`ProviderExecutionContract`）：tests/provider_isolation/test_direct_provider_guard.py 与 tests/provider_isolation/test_provider_isolation_contract.py 消费，tests/architecture/test_namespace_layout.py 钉住它的迁移后位置；内核不 import 是"零依赖、可被任一 Provider 使用"的有意设计
+
+# --- 类型面生成包（复审 A7 / 阶段 6，2026-12-05 登记）---
+atst._typing  # 类型面生成包：`capabilities.pyi` 是给 mypy/pyright 读的静态面，运行期零字节码，生产代码**不该** import 它；消费方是 `python -m atst._typing.generate --check`（CI docs-check 与 make docs-check）与 tests/architecture/test_typeddict_generated.py
+atst._typing.generate  # 生成器入口（`generate_stub`/`main`）：只经 `python -m` 调用，静态 import 图看不见；判据 tests/architecture/test_typeddict_generated.py 与 CI docs-check 步骤消费，产物 capabilities.pyi 逐字节对拍

@@ -10,7 +10,7 @@ import json
 import pytest
 
 from atst.errors import TdxError
-from atst.sources.session import WebQuoteSession
+from atst.sources.session import web_session
 from atst.sources.sina.fundflow import SinaFundFlowSource
 
 pytestmark = pytest.mark.unit
@@ -183,7 +183,7 @@ def test_turnover_raw_is_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.network
 def test_stock_flow_live_structure() -> None:
     try:
-        rows = WebQuoteSession.sina_fund_flow("sh600519", size=3)
+        rows = web_session("sina").sina_fund_flow("sh600519", size=3)
     except (TdxError, OSError, TimeoutError) as exc:
         pytest.skip(f"新浪网络不可达或受限：{exc}")
     except Exception as exc:  # noqa: BLE001
@@ -200,7 +200,7 @@ def test_stock_flow_live_structure() -> None:
 @pytest.mark.network
 def test_board_flow_live_structure() -> None:
     try:
-        rows = WebQuoteSession.sina_board_fund_flow("new_dzxx", size=2)
+        rows = web_session("sina").sina_board_fund_flow("new_dzxx", size=2)
     except (TdxError, OSError, TimeoutError) as exc:
         pytest.skip(f"新浪网络不可达或受限：{exc}")
     except Exception as exc:  # noqa: BLE001

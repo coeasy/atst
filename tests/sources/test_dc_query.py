@@ -13,6 +13,7 @@ import pytest
 from atst.sources._session_info import CorporateSessionMixin
 from atst.sources.corporate import VALID_REPORTS, EastmoneyDataCenterSource
 from atst.sources.eastmoney.adapters import EastmoneyMarginSource  # noqa: F401
+from atst.sources.session import web_session
 
 pytestmark = pytest.mark.unit
 
@@ -41,7 +42,7 @@ DIVIDEND_JSON = """{
 
 class TestDcReports:
     def test_whitelist_contains_dividend(self):
-        reports = CorporateSessionMixin.dc_reports()
+        reports = web_session("sina").dc_reports()
         assert reports["dividend"] == "RPT_SHAREBONUS_DET"
         assert reports == VALID_REPORTS
 
@@ -73,7 +74,7 @@ class TestDcQuery:
             return json.loads(DIVIDEND_JSON)["result"]["data"]
 
         monkeypatch.setattr(EastmoneyDataCenterSource, "fetch_rows", fake_fetch_rows)
-        rows = CorporateSessionMixin.dc_query(
+        rows = web_session("sina").dc_query(
             "dividend", symbol="sh600519", sort_columns="PUBLISH_DATE", size=5
         )
         assert captured["filters"] == ['SECURITY_CODE="600519"']
@@ -92,7 +93,7 @@ class TestDcQuery:
             return []
 
         monkeypatch.setattr(EastmoneyDataCenterSource, "fetch_rows", fake_fetch_rows)
-        CorporateSessionMixin.dc_query("performance", filters=['REPORT_DATE="2025-12-31"'])
+        web_session("sina").dc_query("performance", filters=['REPORT_DATE="2025-12-31"'])
         assert captured["filters"] == ['REPORT_DATE="2025-12-31"']
 
     def test_symbol_ignored_for_reports_without_key(self, monkeypatch):
@@ -104,5 +105,5 @@ class TestDcQuery:
             return []
 
         monkeypatch.setattr(EastmoneyDataCenterSource, "fetch_rows", fake_fetch_rows)
-        CorporateSessionMixin.dc_query("ipo", symbol="sh600519")
+        web_session("sina").dc_query("ipo", symbol="sh600519")
         assert captured["filters"] == []

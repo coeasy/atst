@@ -15,17 +15,17 @@ from typing import Any
 from ..domain.models import Bar, MinutePoint, Quote, Tick
 from ..domain.period import normalize_bar_period
 from ._session_market import INDEX_SYMBOLS, _shared_http  # noqa: F401  共享助手
+from ._session_runtime import SessionRuntime
 
 __all__ = ["BaiduSessionMixin"]
 
 
-class BaiduSessionMixin:
+class BaiduSessionMixin(SessionRuntime):
     """百度财经系列 + 基金 / 指数成分 / 联想搜索 / 问财。"""
 
     # -- 百度财经源（B0） ---------------------------------------------------- #
-    @staticmethod
     def baidu_kline(
-        symbol: str, *, period: str = "day", count: int = 320, end_time: int | None = None
+        self, symbol: str, *, period: str = "day", count: int = 320, end_time: int | None = None
     ) -> list[Bar]:
         """百度财经日 / 周 / 月 K 线（含 MA5/MA10/MA20 指标，挂 ``extra``）。
 
@@ -48,7 +48,7 @@ class BaiduSessionMixin:
         """
         from .baidu.adapters import BaiduSource
 
-        src = BaiduSource(client=_shared_http())
+        src = self._source(BaiduSource)
         try:
             return src.fetch_kline(
                 symbol, period=normalize_bar_period(period), count=count, end_time=end_time
@@ -56,41 +56,38 @@ class BaiduSessionMixin:
         finally:
             src.close()
 
-    @staticmethod
-    def baidu_minute(symbol: str) -> list[MinutePoint]:
+    def baidu_minute(self, symbol: str) -> list[MinutePoint]:
         """百度财经当日 1 分钟分时（旧→新）。"""
         from .baidu.adapters import BaiduSource
 
-        src = BaiduSource(client=_shared_http())
+        src = self._source(BaiduSource)
         try:
             return src.fetch_minute(symbol)
         finally:
             src.close()
 
-    @staticmethod
-    def baidu_ticks(symbol: str, *, limit: int = 200) -> list[Tick]:
+    def baidu_ticks(self, symbol: str, *, limit: int = 200) -> list[Tick]:
         """百度财经当日逐笔成交（默认 200 条）。"""
         from .baidu.adapters import BaiduSource
 
-        src = BaiduSource(client=_shared_http())
+        src = self._source(BaiduSource)
         try:
             return src.fetch_ticks(symbol, limit=limit)
         finally:
             src.close()
 
-    @staticmethod
-    def baidu_quote(symbol: str) -> Quote:
+    def baidu_quote(self, symbol: str) -> Quote:
         """百度财经五档快照（含分时收盘价 / 均价 / 涨跌 / 五档盘口）。"""
         from .baidu.adapters import BaiduSource
 
-        src = BaiduSource(client=_shared_http())
+        src = self._source(BaiduSource)
         try:
             return src.fetch_quote(symbol)
         finally:
             src.close()
 
-    @staticmethod
     def baidu_valuation_history(
+        self,
         symbol: str,
         *,
         indicators: tuple[str, ...] = (
@@ -109,7 +106,7 @@ class BaiduSessionMixin:
         """
         from .baidu.adapters import BaiduSource
 
-        src = BaiduSource(client=_shared_http())
+        src = self._source(BaiduSource)
         try:
             return {
                 indicator: src.fetch_valuation_history(symbol, indicator=indicator, period=period)
@@ -119,9 +116,8 @@ class BaiduSessionMixin:
             src.close()
 
     # -- 东财基金源（P0-1） ------------------------------------------------- #
-    @staticmethod
     def fund_nav_history(
-        code: str, *, page_size: int = 100, page_index: int = 1
+        self, code: str, *, page_size: int = 100, page_index: int = 1
     ) -> list[dict[str, Any]]:
         """东财基金历史净值（旧→新）。
 
@@ -132,14 +128,13 @@ class BaiduSessionMixin:
         """
         from .adapters_fund import FundSource
 
-        src = FundSource(client=_shared_http())
+        src = self._source(FundSource)
         try:
             return src.fetch_nav_history(code, page_size=page_size, page_index=page_index)
         finally:
             src.close()
 
-    @staticmethod
-    def fund_estimate(code: str) -> dict[str, Any]:
+    def fund_estimate(self, code: str) -> dict[str, Any]:
         """东财基金实时估值快照（盘中估算）——端点已下线，取净值请走 :meth:`fund_nav_history`。
 
         本方法仍会发出一次真实请求（不是当场拒绝），失败形状因此取决于站点：
@@ -158,14 +153,13 @@ class BaiduSessionMixin:
         """
         from .adapters_fund import FundSource
 
-        src = FundSource(client=_shared_http())
+        src = self._source(FundSource)
         try:
             return src.fetch_estimate(code)
         finally:
             src.close()
 
-    @staticmethod
-    def fund_list() -> list[dict[str, Any]]:
+    def fund_list(self) -> list[dict[str, Any]]:
         """东财全量基金列表（约 1.2 万条）。
 
         Returns
@@ -174,15 +168,14 @@ class BaiduSessionMixin:
         """
         from .adapters_fund import FundSource
 
-        src = FundSource(client=_shared_http())
+        src = self._source(FundSource)
         try:
             return src.fetch_fund_list()
         finally:
             src.close()
 
     # -- 东财指数成分股（P0-2） --------------------------------------------- #
-    @staticmethod
-    def index_constituents(index: str) -> list[dict[str, Any]]:
+    def index_constituents(self, index: str) -> list[dict[str, Any]]:
         """东财指数成分股列表（分页拉全量）。
 
         Parameters
@@ -199,15 +192,14 @@ class BaiduSessionMixin:
         """
         from .eastmoney.adapters import EastmoneyIndexConstituentsSource
 
-        src = EastmoneyIndexConstituentsSource(client=_shared_http())
+        src = self._source(EastmoneyIndexConstituentsSource)
         try:
             return src.fetch_constituents(index)
         finally:
             src.close()
 
-    @staticmethod
     def margin(
-        symbol: str, *, days: int = 0, page: int = 1, size: int = 20
+        self, symbol: str, *, days: int = 0, page: int = 1, size: int = 20
     ) -> list[dict[str, Any]]:
         """个股融资融券明细（东财 datacenter，``DATE`` 倒序）。
 
@@ -230,15 +222,14 @@ class BaiduSessionMixin:
         """
         from .eastmoney.adapters import EastmoneyMarginSource
 
-        src = EastmoneyMarginSource(client=_shared_http())
+        src = self._source(EastmoneyMarginSource)
         try:
             return src.fetch_margin(symbol, days=days, page=page, size=size)
         finally:
             src.close()
 
     # -- 代码联想 ----------------------------------------------------------- #
-    @staticmethod
-    def suggest(key: str, *, limit: int = 10) -> list[dict[str, str]]:
+    def suggest(self, key: str, *, limit: int = 10) -> list[dict[str, str]]:
         """证券代码联想搜索（拼音 / 汉字 / 代码片段）。
 
         Returns
@@ -248,16 +239,15 @@ class BaiduSessionMixin:
         """
         from .sina.adapters import SuggestSource
 
-        src = SuggestSource(client=_shared_http())
+        src = self._source(SuggestSource)
         try:
             return src.fetch_suggest(key, limit=limit)
         finally:
             src.close()
 
     # -- 统一证券搜索 -------------------------------------------------------- #
-    @staticmethod
     def search_symbols(
-        pattern: str, *, limit: int = 10, market: str | None = None
+        self, pattern: str, *, limit: int = 10, market: str | None = None
     ) -> list[dict[str, str]]:
         """统一证券搜索（名称 / 拼音 / 代码片段 → 市场归属明确的候选列表）。
 
@@ -281,7 +271,7 @@ class BaiduSessionMixin:
         """
         from .sina.adapters import SuggestSource
 
-        src = SuggestSource(client=_shared_http())
+        src = self._source(SuggestSource)
         try:
             rows = src.fetch_suggest(pattern, limit=limit * 4 if market else limit)
         finally:
@@ -299,9 +289,8 @@ class BaiduSessionMixin:
         return out
 
     # -- 问财自然语言选股 ---------------------------------------------------- #
-    @staticmethod
     def wencai(
-        query: str, *, page: int = 1, limit: int = 50, cookie: str | None = None
+        self, query: str, *, page: int = 1, limit: int = 50, cookie: str | None = None
     ) -> list[dict[str, Any]]:
         """i问财自然语言选股。
 
@@ -321,15 +310,14 @@ class BaiduSessionMixin:
         """
         from .wencai import WencaiSource
 
-        src = WencaiSource(cookie=cookie, client=_shared_http())
+        src = self._source(WencaiSource, cookie=cookie)
         try:
             return src.fetch_strategy(query, page=page, limit=limit)
         finally:
             src.close()
 
     # -- 指数列表 ------------------------------------------------------------ #
-    @staticmethod
-    def index_list() -> list[dict[str, str]]:
+    def index_list(self) -> list[dict[str, str]]:
         """常用指数目录（名称 + 带市场代码，离线静态，无需网络）。
 
         与 :meth:`index`（行情）互补：先取目录再行情。

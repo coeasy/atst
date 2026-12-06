@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from ..errors import ValidationError
+from .result_contract import EmptySemantics, RowShape
 
 __all__ = [
     "CapabilityBinding",
@@ -162,6 +163,10 @@ class CapabilityBinding:
     #: ``"atst.sources.tencent.adapters:MinuteSource"``。只有该后端读它；
     #: ``web_adapter`` 绑定缺 factory 是声明缺口，执行器报错而不是掩盖。
     factory: str = ""
+    #: 返回形状与空结果语义（复审 A3/D4）。缺省表示"尚未声明"，保持历史行为；
+    #: 显式声明后由执行器按声明规范化/校验，不再靠能力名 ``if`` 链特判。
+    row_shape: RowShape = "any"
+    empty_semantics: EmptySemantics = "allow_empty"
 
     @property
     def key(self) -> tuple[str, str, str]:

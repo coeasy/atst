@@ -1070,7 +1070,7 @@ class TestEastmoneyTopListSource:
                 ]
 
         monkeypatch.setattr(_longhu, "EastmoneyTopListSource", _Fake)
-        rows = session.WebQuoteSession.longhu(date="2026-09-01", size=50)
+        rows = session.web_session("sina").longhu(date="2026-09-01", size=50)
         assert rows[0]["code"] == "000001"
         assert rows[0]["prime_net"] == 56309200.0
 
@@ -1157,10 +1157,10 @@ class TestExternalQuotes:
 
         monkeypatch.setattr(_adapters, "HkSource", _FakeHk)
         monkeypatch.setattr(_adapters, "UsSource", _FakeUs)
-        h = session.WebQuoteSession.hk_quotes(["00700"])[0]
+        h = session.web_session("sina").hk_quotes(["00700"])[0]
         assert h.price == pytest.approx(441.4)
         assert h.extra["currency"] == "HKD"
-        u = session.WebQuoteSession.us_quotes(["AAPL"])[0]
+        u = session.web_session("sina").us_quotes(["AAPL"])[0]
         assert u.price == pytest.approx(316.85)
         assert u.extra["currency"] == "USD"
 
@@ -1217,7 +1217,7 @@ class TestSinaNewsSource:
                 return self.parse_news(SINA_NEWS_HTML, tag=tag, page=page, num=num)
 
         monkeypatch.setattr(_news, "SinaNewsSource", _Fake)
-        rows = session.WebQuoteSession.news("sh600519", num=10)
+        rows = session.web_session("sina").news("sh600519", num=10)
         assert rows[0]["title"] == "白酒行业进入存量博弈时代"
         assert rows[2]["tag"] == "研报"
 
@@ -1253,7 +1253,7 @@ class TestSinaNewsSource:
                 return self.parse_news(SINA_NEWS_HTML, tag=tag, page=page, num=num)
 
         monkeypatch.setattr(_news, "SinaNewsSource", _Fake)
-        rows = session.WebQuoteSession.news("sh600519", num=2, pages=2)
+        rows = session.web_session("sina").news("sh600519", num=2, pages=2)
         assert len(rows) == 3
         assert {r["datetime"] for r in rows} == {
             "2026-09-01 00:00",

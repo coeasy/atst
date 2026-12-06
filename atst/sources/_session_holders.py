@@ -51,17 +51,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from ._session_market import _shared_http
+# D1/D2 测试注入缝：生产路径不读，由会话级 _http() 统一取客户端。
+from ._session_market import _shared_http  # noqa: F401
+from ._session_runtime import SessionRuntime
 
 __all__ = ["HoldersSessionMixin"]
 
 
-class HoldersSessionMixin:
+class HoldersSessionMixin(SessionRuntime):
     """北向持股 / 十大股东 / 解禁股票 / 业绩预告（旧版）。"""
 
     # -- 北向持股 ----------------------------------------------------------- #
-    @staticmethod
     def northbound_hold(
+        self,
         *,
         symbol: str = "",
         hold_date: str = "",
@@ -106,7 +108,7 @@ class HoldersSessionMixin:
             filters.append(f'HOLD_DATE="{hold_date}"')
         if mutual_type:
             filters.append(f'MUTUAL_TYPE="{mutual_type}"')
-        src = EastmoneyDataCenterSource(report="northbound_hold", client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report="northbound_hold")
         try:
             return src.fetch_rows(
                 filters=filters,
@@ -119,8 +121,8 @@ class HoldersSessionMixin:
             src.close()
 
     # -- 十大股东（全部股东）----------------------------------------------- #
-    @staticmethod
     def top_holders(
+        self,
         *,
         symbol: str = "",
         end_date: str = "",
@@ -167,7 +169,7 @@ class HoldersSessionMixin:
             filters.append(f'SECUCODE="{secucode}"')
         if end_date:
             filters.append(f'END_DATE="{end_date}"')
-        src = EastmoneyDataCenterSource(report="top_holders", client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report="top_holders")
         try:
             return src.fetch_rows(
                 filters=filters,
@@ -180,8 +182,8 @@ class HoldersSessionMixin:
             src.close()
 
     # -- 解禁股票（按个股）------------------------------------------------- #
-    @staticmethod
     def unlock_stocks(
+        self,
         *,
         symbol: str = "",
         begin: str = "",
@@ -224,7 +226,7 @@ class HoldersSessionMixin:
             filters.append(f"FREE_DATE>='{begin}'")
         if end:
             filters.append(f"FREE_DATE<='{end}'")
-        src = EastmoneyDataCenterSource(report="unlock_stocks", client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report="unlock_stocks")
         try:
             return src.fetch_rows(
                 filters=filters,
@@ -237,8 +239,8 @@ class HoldersSessionMixin:
             src.close()
 
     # -- 业绩预告（旧版，含文本描述）--------------------------------------- #
-    @staticmethod
     def earnings_preview(
+        self,
         *,
         symbol: str = "",
         report_date: str = "",
@@ -282,7 +284,7 @@ class HoldersSessionMixin:
         if report_date:
             rd = report_date if "00:00:00" in report_date else f"{report_date} 00:00:00"
             filters.append(f'REPORTDATE="{rd}"')
-        src = EastmoneyDataCenterSource(report="earnings_preview", client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report="earnings_preview")
         try:
             return src.fetch_rows(
                 filters=filters,

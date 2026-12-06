@@ -96,6 +96,7 @@ docs-gen:
 
 docs-check:
 	$(PYTHON) scripts/gen_docs.py --check
+	$(PYTHON) -m atst._typing.generate --check
 
 benchmark-smoke:
 	$(PYTHON) scripts/run_benchmark_smoke.py

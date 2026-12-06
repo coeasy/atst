@@ -21,6 +21,7 @@ if TYPE_CHECKING:  # 仅注解引用（future annotations 下零运行时开销�
     from .market_stats import LimitUpLadder, MarketBreadth
 
 from ._session_market import _shared_http  # noqa: E402,F401  共享连接池助手
+from ._session_runtime import SessionRuntime
 
 __all__ = [
     "FundFlowSessionMixin",
@@ -28,36 +29,33 @@ __all__ = [
 ]
 
 
-class FundFlowSessionMixin:
+class FundFlowSessionMixin(SessionRuntime):
     """资金流 / 涨跌停池 / 市场宽度 / 盘中异动 / 北向资金。"""
 
     # -- 资金流 ------------------------------------------------------------- #
-    @staticmethod
-    def fund_flow(symbols: Sequence[str]) -> list[dict[str, Any]]:
+    def fund_flow(self, symbols: Sequence[str]) -> list[dict[str, Any]]:
         """当日实时资金流（主力 / 超大单 / 大单 / 中单 / 小单）。"""
         from .fundflow import EastmoneyFundFlowSource
 
-        src = EastmoneyFundFlowSource(client=_shared_http())
+        src = self._source(EastmoneyFundFlowSource)
         try:
             return src.fetch_flow(list(symbols))
         finally:
             src.close()
 
-    @staticmethod
     def fund_flow_history(
-        symbol: str, *, period: str = "day", count: int = 10
+        self, symbol: str, *, period: str = "day", count: int = 10
     ) -> list[dict[str, Any]]:
         """历史资金流序列（按时间升序）。"""
         from .fundflow import EastmoneyFundFlowSource
 
-        src = EastmoneyFundFlowSource(client=_shared_http())
+        src = self._source(EastmoneyFundFlowSource)
         try:
             return src.fetch_history(symbol, period=period, count=count)
         finally:
             src.close()
 
-    @staticmethod
-    def big_order_flow(symbol: str) -> dict[str, Any] | None:
+    def big_order_flow(self, symbol: str) -> dict[str, Any] | None:
         """个股大单流向（五档资金分档明细，语义别名）。
 
         与 :meth:`fund_flow`（批量）同通道（东财 ulist 资金流），
@@ -73,28 +71,26 @@ class FundFlowSessionMixin:
         """
         from .fundflow import EastmoneyFundFlowSource
 
-        src = EastmoneyFundFlowSource(client=_shared_http())
+        src = self._source(EastmoneyFundFlowSource)
         try:
             rows = src.fetch_flow([symbol])
         finally:
             src.close()
         return rows[0] if rows else None
 
-    @staticmethod
     def limit_pool(
-        pool: str = "zt", *, date: str = "", page: int = 1, limit: int = 20
+        self, pool: str = "zt", *, date: str = "", page: int = 1, limit: int = 20
     ) -> list[dict[str, Any]]:
         """涨停 / 跌停 / 炸板池（``zt`` / ``dt`` / ``zb``）。"""
         from .fundflow import EastmoneyLimitPoolSource
 
-        src = EastmoneyLimitPoolSource(client=_shared_http())
+        src = self._source(EastmoneyLimitPoolSource)
         try:
             return src.fetch_pool(pool, date=date, page=page, limit=limit)
         finally:
             src.close()
 
-    @staticmethod
-    def limit_up_ladder(*, date: str = "") -> LimitUpLadder:
+    def limit_up_ladder(self, *, date: str = "") -> LimitUpLadder:
         """涨停梯队 / 连板高度 / 炸板率聚合（S2）。
 
         复用东财 push2ex 涨停 / 跌停 / 炸板池（:meth:`limit_pool`），本地聚合：
@@ -131,8 +127,7 @@ class FundFlowSessionMixin:
         finally:
             pool.close()
 
-    @staticmethod
-    def market_breadth(*, market: str = "all_a", limit: int = 10000) -> MarketBreadth:
+    def market_breadth(self, *, market: str = "all_a", limit: int = 10000) -> MarketBreadth:
         """全市场涨跌宽度（S1）：上涨 / 下跌 / 平盘家数。
 
         数据来源：东财 clist 一次拉全市场（``fltt=2`` 原生涨跌幅），本地按
@@ -172,9 +167,8 @@ class FundFlowSessionMixin:
             rank.close()
             pool.close()
 
-    @staticmethod
     def stock_changes(
-        types: Sequence[int] = (), *, page: int = 1, size: int = 50
+        self, types: Sequence[int] = (), *, page: int = 1, size: int = 50
     ) -> list[dict[str, Any]]:
         """盘中异动池（20 类异动，交易时段实时滚动）。
 
@@ -197,14 +191,13 @@ class FundFlowSessionMixin:
         """
         from .fundflow import EastmoneyStockChangesSource
 
-        src = EastmoneyStockChangesSource(client=_shared_http())
+        src = self._source(EastmoneyStockChangesSource)
         try:
             return src.fetch_changes(tuple(types), page=page, size=size)
         finally:
             src.close()
 
-    @staticmethod
-    def sina_fund_flow(symbol: str, *, page: int = 1, size: int = 20) -> list[dict[str, Any]]:
+    def sina_fund_flow(self, symbol: str, *, page: int = 1, size: int = 20) -> list[dict[str, Any]]:
         """新浪个股资金流历史（东财资金流的交叉验证源，按日倒序）。
 
         返回 ``[{"date","close","change_pct","net_amount","net_ratio",
@@ -213,15 +206,14 @@ class FundFlowSessionMixin:
         """
         from .fundflow import SinaFundFlowSource
 
-        src = SinaFundFlowSource(client=_shared_http())
+        src = self._source(SinaFundFlowSource)
         try:
             return src.fetch_stock_flow(symbol, page=page, size=size)
         finally:
             src.close()
 
-    @staticmethod
     def sina_board_fund_flow(
-        board_code: str, *, page: int = 1, size: int = 20
+        self, board_code: str, *, page: int = 1, size: int = 20
     ) -> list[dict[str, Any]]:
         """新浪板块资金流历史（``board_code`` 形如 ``new_dzxx``，按日倒序）。
 
@@ -229,74 +221,70 @@ class FundFlowSessionMixin:
         """
         from .fundflow import SinaFundFlowSource
 
-        src = SinaFundFlowSource(client=_shared_http())
+        src = self._source(SinaFundFlowSource)
         try:
             return src.fetch_board_flow(board_code, page=page, size=size)
         finally:
             src.close()
 
-    @staticmethod
-    def northbound() -> list[dict[str, Any]]:
+    def northbound(self) -> list[dict[str, Any]]:
         """沪深港通当日资金与额度（金额单位：万元）。"""
         from .fundflow import EastmoneyNorthboundSource
 
-        src = EastmoneyNorthboundSource(client=_shared_http())
+        src = self._source(EastmoneyNorthboundSource)
         try:
             return src.fetch_northbound()
         finally:
             src.close()
 
 
-class CorporateSessionMixin:
+class CorporateSessionMixin(SessionRuntime):
     """F10 基本面 / 公告 / 股东 / 解禁 / 业绩 / 龙虎榜 / 新闻。"""
 
     # -- 基本面 ------------------------------------------------------------- #
-    @staticmethod
-    def profile(symbol: str) -> dict[str, Any]:
+    def profile(self, symbol: str) -> dict[str, Any]:
         """F10 基础资料（估值 / 股本 / 市值 / 52 周区间）。"""
         from .corporate import EastmoneyProfileSource
 
-        src = EastmoneyProfileSource(client=_shared_http())
+        src = self._source(EastmoneyProfileSource)
         try:
             return src.fetch_profile(symbol)
         finally:
             src.close()
 
-    @staticmethod
-    def notices(symbols: Sequence[str], *, page: int = 1, size: int = 20) -> list[dict[str, Any]]:
+    def notices(
+        self, symbols: Sequence[str], *, page: int = 1, size: int = 20
+    ) -> list[dict[str, Any]]:
         """上市公司公告列表。"""
         from .corporate import EastmoneyNoticeSource
 
-        src = EastmoneyNoticeSource(client=_shared_http())
+        src = self._source(EastmoneyNoticeSource)
         try:
             return src.fetch_notices(list(symbols), page=page, size=size)
         finally:
             src.close()
 
-    @staticmethod
-    def reports(symbol: str = "", *, page: int = 1, size: int = 20) -> list[dict[str, Any]]:
+    def reports(self, symbol: str = "", *, page: int = 1, size: int = 20) -> list[dict[str, Any]]:
         """个股研报（评级 / 盈利预测）；``symbol`` 为空表示全市场最新。"""
         from .corporate import EastmoneyResearchSource
 
-        src = EastmoneyResearchSource(client=_shared_http())
+        src = self._source(EastmoneyResearchSource)
         try:
             return src.fetch_reports(symbol, page=page, size=size)
         finally:
             src.close()
 
-    @staticmethod
-    def shareholders(symbol: str, *, size: int = 10) -> list[dict[str, Any]]:
+    def shareholders(self, symbol: str, *, size: int = 10) -> list[dict[str, Any]]:
         """十大流通股东。"""
         from .corporate import EastmoneyShareholderSource
 
-        src = EastmoneyShareholderSource(client=_shared_http())
+        src = self._source(EastmoneyShareholderSource)
         try:
             return src.fetch_free_holders(symbol, size=size)
         finally:
             src.close()
 
-    @staticmethod
-    def free_holders(symbol: str, *, size: int = 10) -> list[dict[str, Any]]:
+    def free_holders(self, symbol: str, *, size: int = 10) -> list[dict[str, Any]]:
         """十大流通股东（主线兼容命名）。
 
         ``shareholders`` is the native session name, while ``free_holders`` is
@@ -304,59 +292,56 @@ class CorporateSessionMixin:
         registry.  Keep both names on the same implementation so the runtime
         cannot advertise a capability that the web session cannot execute.
         """
-        return CorporateSessionMixin.shareholders(symbol, size=size)
+        return self.shareholders(symbol, size=size)
 
-    @staticmethod
-    def holder_num(symbol: str, *, size: int = 10) -> list[dict[str, Any]]:
+    def holder_num(self, symbol: str, *, size: int = 10) -> list[dict[str, Any]]:
         """股东户数变动历史。"""
         from .corporate import EastmoneyShareholderSource
 
-        src = EastmoneyShareholderSource(client=_shared_http())
+        src = self._source(EastmoneyShareholderSource)
         try:
             return src.fetch_holder_num(symbol, size=size)
         finally:
             src.close()
 
-    @staticmethod
-    def block_trades(symbol: str = "", *, date: str = "", size: int = 20) -> list[dict[str, Any]]:
+    def block_trades(
+        self, symbol: str = "", *, date: str = "", size: int = 20
+    ) -> list[dict[str, Any]]:
         """大宗交易明细；``symbol`` 为空表示全市场。"""
         from .corporate import EastmoneyBlockTradeSource
 
-        src = EastmoneyBlockTradeSource(client=_shared_http())
+        src = self._source(EastmoneyBlockTradeSource)
         try:
             return src.fetch_block_trades(symbol=symbol, date=date, size=size)
         finally:
             src.close()
 
-    @staticmethod
     def unlocks(
-        symbol: str = "", *, begin: str = "", end: str = "", size: int = 20
+        self, symbol: str = "", *, begin: str = "", end: str = "", size: int = 20
     ) -> list[dict[str, Any]]:
         """限售股解禁日程（数量单位万股、市值单位万元）。"""
         from .corporate import EastmoneyUnlockSource
 
-        src = EastmoneyUnlockSource(client=_shared_http())
+        src = self._source(EastmoneyUnlockSource)
         try:
             return src.fetch_unlocks(symbol=symbol, begin=begin, end=end, size=size)
         finally:
             src.close()
 
-    @staticmethod
     def performance(
-        symbol: str = "", *, report_date: str = "", size: int = 20
+        self, symbol: str = "", *, report_date: str = "", size: int = 20
     ) -> list[dict[str, Any]]:
         """定期报告业绩指标（EPS / 营收 / 净利 / ROE / 毛利率）。"""
         from .corporate import EastmoneyPerformanceSource
 
-        src = EastmoneyPerformanceSource(client=_shared_http())
+        src = self._source(EastmoneyPerformanceSource)
         try:
             return src.fetch_performance(symbol=symbol, report_date=report_date, size=size)
         finally:
             src.close()
 
-    @staticmethod
     def forecast(
-        symbol: str = "", *, report_date: str = "", size: int = 20
+        self, symbol: str = "", *, report_date: str = "", size: int = 20
     ) -> list[dict[str, Any]]:
         """业绩预告 / 快报日历（东财 ``RPT_PUBLIC_OP_NEWPREDICT``）。
 
@@ -377,15 +362,14 @@ class CorporateSessionMixin:
         """
         from .corporate import EastmoneyForecastSource
 
-        src = EastmoneyForecastSource(client=_shared_http())
+        src = self._source(EastmoneyForecastSource)
         try:
             return src.fetch_forecast(symbol=symbol, report_date=report_date, size=size)
         finally:
             src.close()
 
-    @staticmethod
     def ipo_calendar(
-        *, apply_date: str = "", page: int = 1, size: int = 20
+        self, *, apply_date: str = "", page: int = 1, size: int = 20
     ) -> list[dict[str, Any]]:
         """IPO 申购日历（东财 datacenter-web，申购日期降序）。
 
@@ -408,15 +392,15 @@ class CorporateSessionMixin:
         """
         from .corporate import EastmoneyIpoSource
 
-        src = EastmoneyIpoSource(client=_shared_http())
+        src = self._source(EastmoneyIpoSource)
         try:
             return src.fetch_ipo(apply_date=apply_date, page=page, size=size)
         finally:
             src.close()
 
     # -- 龙虎榜 -------------------------------------------------------------- #
-    @staticmethod
     def longhu(
+        self,
         date: str | None = None,
         *,
         symbol: str | None = None,
@@ -434,15 +418,15 @@ class CorporateSessionMixin:
         """
         from .longhu import EastmoneyTopListSource
 
-        src = EastmoneyTopListSource(client=_shared_http())
+        src = self._source(EastmoneyTopListSource)
         try:
             return src.fetch_lhb(date=date, symbol=symbol, page=page, size=size)
         finally:
             src.close()
 
     # -- 个股新闻 ----------------------------------------------------------- #
-    @staticmethod
     def news(
+        self,
         symbol: str,
         *,
         page: int = 1,
@@ -474,7 +458,7 @@ class CorporateSessionMixin:
         """
         from .news import SinaNewsSource
 
-        src = SinaNewsSource(client=_shared_http())
+        src = self._source(SinaNewsSource)
         try:
             if pages and pages > 1:
                 out: list[dict[str, Any]] = []
@@ -546,8 +530,7 @@ class CorporateSessionMixin:
         "macro_forex_reserve": "",
     }
 
-    @staticmethod
-    def dc_reports() -> dict[str, str]:
+    def dc_reports(self) -> dict[str, str]:
         """可用 datacenter 报表白名单（``{别名: 报表名}``，实测可用名单）。
 
         白名单维护在 :data:`atst.sources.corporate.VALID_REPORTS`；
@@ -557,8 +540,8 @@ class CorporateSessionMixin:
 
         return dict(VALID_REPORTS)
 
-    @staticmethod
     def dc_query(
+        self,
         report: str,
         *,
         symbol: str = "",
@@ -594,13 +577,13 @@ class CorporateSessionMixin:
 
         flt: list[str] = list(filters)
         if symbol:
-            key = CorporateSessionMixin._DC_SYMBOL_FILTER_KEYS.get(report, "SECURITY_CODE")
+            key = self._DC_SYMBOL_FILTER_KEYS.get(report, "SECURITY_CODE")
             if key:
                 from ..domain.symbol import split_symbol
 
                 _, code = split_symbol(symbol)
                 flt.append(f'{key}="{code}"')
-        src = EastmoneyDataCenterSource(report=report, client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report=report)
         try:
             return src.fetch_rows(
                 filters=flt,
@@ -620,23 +603,23 @@ class CorporateSessionMixin:
     # tests/architecture/test_offline_capability_honesty.py 盯着它们不许分叉。
     # 因此这里不写 ``cninfo_announcements`` / ``ths_hot_rank`` 这类带源前缀的别名。
 
-    @staticmethod
-    def breaking_news(*, limit: int = 20, channel: str = "global-channel") -> list[dict[str, Any]]:
+    def breaking_news(
+        self, *, limit: int = 20, channel: str = "global-channel"
+    ) -> list[dict[str, Any]]:
         """华尔街见闻全球快讯（最近 N 条）。
 
         快讯是全市场口径，没有「某只股票的快讯」这一说，因此不收 ``symbol``。
         """
         from .wallstreet.adapters import WallstreetSource
 
-        src = WallstreetSource(client=_shared_http())
+        src = self._source(WallstreetSource)
         try:
             return src.fetch_breaking_news(limit=limit, channel=channel)
         finally:
             src.close()
 
-    @staticmethod
     def theme_attribution(
-        symbol: str = "", *, date: str = "", limit: int = 20
+        self, symbol: str = "", *, date: str = "", limit: int = 20
     ) -> list[dict[str, Any]]:
         """同花顺涨停板块归属（板块维度聚合，含成分股）。
 
@@ -649,33 +632,31 @@ class CorporateSessionMixin:
         """
         from .ths.adapters import ThsSource
 
-        src = ThsSource(client=_shared_http())
+        src = self._source(ThsSource)
         try:
             return src.fetch_theme_attribution(symbol or None, date=date or None, limit=limit)
         finally:
             src.close()
 
-    @staticmethod
     def concept_members(
-        symbol: str = "", *, date: str = "", limit: int = 50
+        self, symbol: str = "", *, date: str = "", limit: int = 50
     ) -> list[dict[str, Any]]:
         """同花顺概念成分股（把板块归属里的成分摊平成个股清单）。"""
         from .ths.adapters import ThsSource
 
-        src = ThsSource(client=_shared_http())
+        src = self._source(ThsSource)
         try:
             return src.fetch_concept_members(symbol or None, date=date or None, limit=limit)
         finally:
             src.close()
 
-    @staticmethod
     def hk_announcements(
-        symbol: str = "", *, limit: int = 30, start_date: str = "", end_date: str = ""
+        self, symbol: str = "", *, limit: int = 30, start_date: str = "", end_date: str = ""
     ) -> list[dict[str, Any]]:
         """巨潮港交所披露公告（``symbol`` 为空取全部港股）。"""
         from .cninfo.adapters import CninfoSource
 
-        src = CninfoSource(client=_shared_http())
+        src = self._source(CninfoSource)
         try:
             return src.fetch_hk_announcements(
                 symbol or None,

@@ -48,6 +48,7 @@ from .runtime_commands import (
     cmd_minute,
     cmd_query,
     cmd_quotes,
+    cmd_schema,
     cmd_security_count,
     cmd_security_list,
     cmd_snapshot,
@@ -105,6 +106,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--describe", metavar="CAPABILITY")
     p.add_argument("--limit", type=int, default=50)
     p.set_defaults(func=cmd_capabilities)
+
+    p = sub.add_parser("schema", help="show the parameter contract of one capability (JSON Schema)")
+    p.add_argument("capability")
+    p.add_argument("--provider", metavar="PROVIDER")
+    p.add_argument("--channel", metavar="CHANNEL")
+    p.set_defaults(func=cmd_schema)
 
     p = sub.add_parser("query", help="execute any migrated v13 capability")
     p.add_argument("capability")

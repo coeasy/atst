@@ -4,7 +4,7 @@
 >
 > 类比 HTTP 世界的 `requests` 库：稳定、标准、可组合，专注协议层，不做应用层业务。
 
-- 当前版本：`2.2.0` · 已发布版本：PyPI 最新 **`2.2.0`**（`pip install atst`，2026-11-25）· [v2.2.0 Release](https://github.com/coeasy/atst/releases/tag/v2.2.0) · [CHANGELOG](https://github.com/coeasy/atst/blob/main/CHANGELOG.md) · [v1→v2 迁移指南](https://github.com/coeasy/atst/blob/main/docs/migration/v2.md)
+- 当前版本：`2.3.0`（未发布，待打 tag）· 已发布版本：PyPI 最新 **`2.2.0`**（`pip install atst`，2026-11-25）· [v2.2.0 Release](https://github.com/coeasy/atst/releases/tag/v2.2.0) · [CHANGELOG](https://github.com/coeasy/atst/blob/main/CHANGELOG.md) · [v1→v2 迁移指南](https://github.com/coeasy/atst/blob/main/docs/migration/v2.md)
 
 ---
 
@@ -54,7 +54,7 @@ atst 是通达信（TDX）行情数据的**通用底层协议基础设施**。�
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │                      服务面（可选部署，只翻译不执行）                   │
-│  CLI 33 子命令 · HTTP REST 12 端点 · WebSocket JSON-RPC · MCP 9 工具   │
+│  CLI 33 子命令 · HTTP REST 12 端点 · WebSocket JSON-RPC · MCP 10 工具   │
 ├─────────────────────────────────────────────────────────────────────┤
 │                  Client / AsyncClient（唯一业务入口）                  │
 │  18 便捷方法（bars/quotes/snapshot/minute/trades/stream/call…）        │
@@ -124,7 +124,7 @@ atst 是通达信（TDX）行情数据的**通用底层协议基础设施**。�
 | **统一业务入口** | `Client` / `AsyncClient`（18 便捷方法 + `execute`/`typed`/`call` 通用面），永不隐式换源、永不缓存 |
 | **HTTP REST 网关** | 12 端点（capability 白名单 + TaskStore 钳制），只翻译为 `Client` 调用；另有 2 支**只读本地代码表**的清单端点（不发外呼）|
 | **WebSocket JSON-RPC** | 长连接实时推送 |
-| **MCP 工具服务** | 9 工具，AI Agent 可直接调用 |
+| **MCP 工具服务** | 10 工具（含能力契约发现），AI Agent 可直接调用 |
 
 ### 单一执行内核（`atst/runtime/`）
 
@@ -194,10 +194,11 @@ pip install "atst[all]"             # 全部可选能力（pandas/pyarrow/duckdb
 pip install -e ".[dev]"             # 开发体验（pytest/ruff/mypy/pytest-asyncio/hatchling）
 ```
 
-> **版本口径**（2026-11-25）：`atst` 当前版本 `2.2.0`，随 `v2.2.0` 标签发布 GitHub Release；
-> PyPI 最新 `2.2.0`（上传于 2026-11-25，由 CI 的 `PUBLIC_RELEASE` 仓库变量控制），
-> 前一版本 `2.1.0`（2026-11-22）。零配置入口（`atst.history` / `atst.quote`）自 2.0.0 起
-> 已在 PyPI 包内。需要跟仓库源码时从源码安装：
+> **版本口径**（2026-12-05）：仓库当前版本 `2.3.0`，**尚未打 tag、尚未上传 PyPI**；
+> PyPI 最新仍是 `2.2.0`（上传于 2026-11-25，由 CI 的 `PUBLIC_RELEASE` 仓库变量控制），
+> 前一版本 `2.1.0`（2026-11-22）。也就是说 `pip install atst` 现在装到的是 `2.2.0`——
+> 要用本仓库的 `2.3.0` 请从源码装。零配置入口（`atst.history` / `atst.quote`）自 2.0.0
+> 起已在 PyPI 包内。需要跟仓库源码时从源码安装：
 >
 > ```bash
 > git clone https://github.com/coeasy/atst.git && cd atst
@@ -423,6 +424,7 @@ asyncio.run(main())
 
 ```bash
 atst bars sh600519 --period day --count 80     # K 线
+atst schema bars                               # 能力的参数契约（JSON Schema）
 atst quotes sh600519 sz000001                  # 实时行情
 atst server-test                               # 主站测速
 atst serve --bind 0.0.0.0 --port 8000           # HTTP 服务
@@ -471,7 +473,7 @@ atst/
 ├── sink/           # LocalDaySink：写回 vipdoc .day 二进制
 ├── charset/        # 字符集自动探测（GBK/GB18030/Big5/UTF-8）
 ├── config/         # 6 源合并 + 严格校验 + env 归一
-├── server/         # runtime_http(12 端点)/runtime_ws/runtime_ws_server/mcp(9 工具)/serialization
+├── server/         # runtime_http(12 端点)/runtime_ws/runtime_ws_server/mcp(10 工具)/serialization
 ├── observability/  # 指标注册表 + Prometheus/StatsD/OTLP 导出器 + start_exporter
 ├── feedback/       # 错误/用量上报 + 遥测 + 使用统计
 ├── tools/          # capture/spec_audit/codegen/golden_audit/golden_expand/check_originality

@@ -168,7 +168,7 @@ branch = true
 # is pinned by tests/compatibility/test_local_gate_contract.py. It may be raised
 # only from measured exact-head evidence in the CI environment, never lowered or
 # bypassed to make a refactor green.
-fail_under = 77
+fail_under = 87
 skip_covered = false
 exclude_lines = [
     "pragma: no cover",

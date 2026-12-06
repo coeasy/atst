@@ -63,6 +63,13 @@ def _h_capabilities(client: Client, args: dict[str, Any]) -> dict[str, Any]:
     Registry，形状与其它三面完全一致。
     """
     from ...providers import PROVIDERS
+    from ...providers.schema import capability_schema
+
+    #: 单能力查询：返回参数契约，供模型在 ``query_capability`` 前先看形状。
+    #: 键名写成字面量，``tests/architecture/test_declared_knobs`` 的 AST 判据才看得见。
+    wanted = args.get("capability")
+    if wanted:
+        return {"schema": capability_schema(str(wanted))}
 
     query = str(args.get("query", "") or "").strip().lower()
     names = list(client.capabilities())

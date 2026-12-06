@@ -51,6 +51,7 @@ __all__ = [
     "IntegrityViolation",
     "LowConfidenceParse",
     "DataError",
+    "ContractError",
     "ProfileError",
     "ProfileUndetectable",
     "AdjustError",
@@ -326,6 +327,17 @@ class LowConfidenceParse(ParseError):
 # --- E4xxx 数据与领域 ----------------------------------------------------- #
 class DataError(TdxError):
     code = "E4000"
+
+
+class ContractError(DataError):
+    """Provider 返回结果不符合**声明**的形状（复审 A3/D4）。
+
+    过去形状判定散落在 ``_DICT_ROW_CAPABILITIES`` 这类能力名单里，结果不符时
+    没人报——调用方拿到什么就算什么。现在 ``row_shape`` 由绑定/契约声明，
+    不符当场红，不把 Provider 的返回形状错误伪装成成功数据。
+    """
+
+    code = "E4070"
 
 
 class ProfileError(DataError):

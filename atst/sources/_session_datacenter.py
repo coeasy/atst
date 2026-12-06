@@ -12,12 +12,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from ._session_market import _shared_http
+# D1/D2 测试注入缝：生产路径不读，由会话级 _http() 统一取客户端。
+from ._session_market import _shared_http  # noqa: F401
+from ._session_runtime import SessionRuntime
 
 
-class DatacenterSessionMixin:
-    @staticmethod
+class DatacenterSessionMixin(SessionRuntime):
     def _dc_rows(
+        self,
         report: str,
         filters: Sequence[str],
         *,
@@ -32,7 +34,7 @@ class DatacenterSessionMixin:
         """datacenter 报表取数的唯一出口（这一组能力共用）。"""
         from .corporate import EastmoneyDataCenterSource
 
-        src = EastmoneyDataCenterSource(report=report, client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report=report)
         try:
             return src.fetch_rows(
                 filters=list(filters),
@@ -47,8 +49,7 @@ class DatacenterSessionMixin:
         finally:
             src.close()
 
-    @staticmethod
-    def _dc_symbol_filter(symbol: str) -> str | None:
+    def _dc_symbol_filter(self, symbol: str) -> str | None:
         """个股 → 6 位代码；指数返回 ``None``（撞码守卫，见 ``report_code_for``）。
 
         返回 ``None`` 是**信号而不是错误**：调用方据此直接返回空集，一次 HTTP
@@ -59,8 +60,8 @@ class DatacenterSessionMixin:
 
         return report_code_for(symbol)
 
-    @staticmethod
     def suspension(
+        self,
         date: str,
         *,
         market: str = "全部",
@@ -90,7 +91,7 @@ class DatacenterSessionMixin:
 
         实测：``2026-10-13`` → 17 条，``2024-04-26`` → 927 条。
         """
-        return DatacenterSessionMixin._dc_rows(
+        return self._dc_rows(
             "suspension",
             [f'MARKET="{market}"', f"DATETIME='{date}'"],
             sort_columns="SUSPEND_START_DATE",
@@ -100,8 +101,8 @@ class DatacenterSessionMixin:
             max_pages=max_pages,
         )
 
-    @staticmethod
     def goodwill(
+        self,
         symbol: str,
         *,
         size: int = 100,
@@ -117,10 +118,10 @@ class DatacenterSessionMixin:
         占比高」而不是「有商誉」，``RPT_GOODWILL_MARKETSTATISTICS``
         （见 :meth:`goodwill_market`）直接给了这个比值。
         """
-        code = DatacenterSessionMixin._dc_symbol_filter(symbol)
+        code = self._dc_symbol_filter(symbol)
         if code is None:
             return []
-        return DatacenterSessionMixin._dc_rows(
+        return self._dc_rows(
             "goodwill",
             [f'SECURITY_CODE="{code}"'],
             sort_columns="NOTICE_DATE",
@@ -130,8 +131,8 @@ class DatacenterSessionMixin:
             max_pages=max_pages,
         )
 
-    @staticmethod
     def goodwill_market(
+        self,
         *,
         size: int = 100,
         page: int = 1,
@@ -143,7 +144,7 @@ class DatacenterSessionMixin:
         数据源 ``RPT_GOODWILL_MARKETSTATISTICS``（实测 59 行，全市场按报告期
         汇总）。要「哪些板块商誉风险高」看这张，:meth:`goodwill` 是个股明细。
         """
-        return DatacenterSessionMixin._dc_rows(
+        return self._dc_rows(
             "goodwill_market",
             [],
             sort_columns="REPORT_DATE",
@@ -153,8 +154,8 @@ class DatacenterSessionMixin:
             max_pages=max_pages,
         )
 
-    @staticmethod
     def seo(
+        self,
         symbol: str,
         *,
         size: int = 100,
@@ -171,10 +172,10 @@ class DatacenterSessionMixin:
         ``UPDATE_DATE`` 均回 ``9501 排序列不存在``，因此这里用服务端默认
         顺序。需要稳定顺序的调用方请自行按 ``ISSUE_DATE`` 排序。
         """
-        code = DatacenterSessionMixin._dc_symbol_filter(symbol)
+        code = self._dc_symbol_filter(symbol)
         if code is None:
             return []
-        return DatacenterSessionMixin._dc_rows(
+        return self._dc_rows(
             "seo",
             [f'SECURITY_CODE="{code}"'],
             page=page,
@@ -183,8 +184,8 @@ class DatacenterSessionMixin:
             max_pages=max_pages,
         )
 
-    @staticmethod
     def equity_structure(
+        self,
         symbol: str,
         *,
         size: int = 100,
@@ -197,10 +198,10 @@ class DatacenterSessionMixin:
         数据源 ``RPT_F10_EH_EQUITY``。算真实换手率需要**流通股本**而不是
         总股本——这一列在这张表里（``LISTED_A_SHARES`` 等），按报告期给。
         """
-        code = DatacenterSessionMixin._dc_symbol_filter(symbol)
+        code = self._dc_symbol_filter(symbol)
         if code is None:
             return []
-        return DatacenterSessionMixin._dc_rows(
+        return self._dc_rows(
             "equity_structure",
             [f'SECURITY_CODE="{code}"'],
             sort_columns="END_DATE",
@@ -210,8 +211,8 @@ class DatacenterSessionMixin:
             max_pages=max_pages,
         )
 
-    @staticmethod
     def holder_num_detail(
+        self,
         symbol: str,
         *,
         size: int = 100,
@@ -225,10 +226,10 @@ class DatacenterSessionMixin:
         户数收敛/发散是筹码集中度的常用代理指标，要看趋势必须走这张
         （``RPT_HOLDERNUM_DET``）。
         """
-        code = DatacenterSessionMixin._dc_symbol_filter(symbol)
+        code = self._dc_symbol_filter(symbol)
         if code is None:
             return []
-        return DatacenterSessionMixin._dc_rows(
+        return self._dc_rows(
             "holder_num_detail",
             [f'SECURITY_CODE="{code}"'],
             sort_columns="END_DATE",
@@ -238,8 +239,8 @@ class DatacenterSessionMixin:
             max_pages=max_pages,
         )
 
-    @staticmethod
     def org_seat_trades(
+        self,
         symbol: str,
         *,
         size: int = 100,
@@ -253,10 +254,10 @@ class DatacenterSessionMixin:
         （龙虎榜）互补：龙虎榜给当日全部席位，这张只给机构席位，适合判断
         「这波是机构在买还是游资在炒」。
         """
-        code = DatacenterSessionMixin._dc_symbol_filter(symbol)
+        code = self._dc_symbol_filter(symbol)
         if code is None:
             return []
-        return DatacenterSessionMixin._dc_rows(
+        return self._dc_rows(
             "org_seat_trades",
             [f'SECURITY_CODE="{code}"'],
             sort_columns="TRADE_DATE",
@@ -266,8 +267,8 @@ class DatacenterSessionMixin:
             max_pages=max_pages,
         )
 
-    @staticmethod
     def connect_deals(
+        self,
         *,
         mutual_type: str = "",
         size: int = 100,
@@ -303,7 +304,7 @@ class DatacenterSessionMixin:
         （持股明细）分工：这条是**逐日成交流水**，能做时间序列。
         """
         filters = [f'MUTUAL_TYPE="{mutual_type}"'] if mutual_type else []
-        return DatacenterSessionMixin._dc_rows(
+        return self._dc_rows(
             "connect_deals",
             filters,
             sort_columns="TRADE_DATE",
@@ -313,8 +314,8 @@ class DatacenterSessionMixin:
             max_pages=max_pages,
         )
 
-    @staticmethod
     def southbound_ranks(
+        self,
         symbol: str,
         *,
         size: int = 100,
@@ -349,7 +350,7 @@ class DatacenterSessionMixin:
         # 这里**不走** ``report_code_for``：那是指数/深市撞码守卫，而本表只
         # 收港股代码，用它反而会把合法港股挡在门外。
         _, code = split_symbol(symbol)
-        return DatacenterSessionMixin._dc_rows(
+        return self._dc_rows(
             "southbound_ranks",
             [f'SECURITY_CODE="{code}"'],
             sort_columns="HOLD_DATE",
@@ -359,8 +360,8 @@ class DatacenterSessionMixin:
             max_pages=max_pages,
         )
 
-    @staticmethod
     def margin_daily(
+        self,
         *,
         size: int = 100,
         page: int = 1,
@@ -373,7 +374,7 @@ class DatacenterSessionMixin:
         ``STATISTICS_DATE`` 排序）。与既有 :meth:`margin`（个股两融明细）
         互补：这条是**全市场每日汇总**，看杠杆水位的时间序列用它。
         """
-        return DatacenterSessionMixin._dc_rows(
+        return self._dc_rows(
             "margin_daily",
             [],
             sort_columns="STATISTICS_DATE",
@@ -383,8 +384,8 @@ class DatacenterSessionMixin:
             max_pages=max_pages,
         )
 
-    @staticmethod
     def block_trade_stats(
+        self,
         symbol: str,
         *,
         size: int = 100,
@@ -398,10 +399,10 @@ class DatacenterSessionMixin:
         （``RPT_DATA_BLOCKTRADE`` 逐笔明细）分工：这条是**已按日聚合**的
         统计（笔数/总量/总额/均价/折溢价），省得自己 groupby。
         """
-        code = DatacenterSessionMixin._dc_symbol_filter(symbol)
+        code = self._dc_symbol_filter(symbol)
         if code is None:
             return []
-        return DatacenterSessionMixin._dc_rows(
+        return self._dc_rows(
             "block_trade_stats",
             [f'SECURITY_CODE="{code}"'],
             sort_columns="TRADE_DATE",
@@ -413,8 +414,8 @@ class DatacenterSessionMixin:
 
     # -- 宏观补齐（2026-10-14）--------------------------------------------- #
 
-    @staticmethod
     def _macro_rows(
+        self,
         report: str,
         *,
         size: int = 100,
@@ -423,7 +424,7 @@ class DatacenterSessionMixin:
         max_pages: int = 50,
     ) -> list[dict[str, Any]]:
         """宏观报表的共用取数器：全部按 ``REPORT_DATE`` 降序（最新在前）。"""
-        return DatacenterSessionMixin._dc_rows(
+        return self._dc_rows(
             report,
             [],
             sort_columns="REPORT_DATE",
@@ -433,8 +434,8 @@ class DatacenterSessionMixin:
             max_pages=max_pages,
         )
 
-    @staticmethod
     def macro_money_supply(
+        self,
         *,
         size: int = 100,
         page: int = 1,
@@ -447,12 +448,12 @@ class DatacenterSessionMixin:
         流动性观测口径，字段里 ``BASIC_CURRENCY``（M0）/ ``CURRENCY``（M1）
         之外还有 ``FREE_CASH``（M2）。
         """
-        return DatacenterSessionMixin._macro_rows(
+        return self._macro_rows(
             "macro_money_supply", size=size, page=page, all_pages=all_pages, max_pages=max_pages
         )
 
-    @staticmethod
     def macro_loan(
+        self,
         *,
         size: int = 100,
         page: int = 1,
@@ -460,12 +461,12 @@ class DatacenterSessionMixin:
         max_pages: int = 50,
     ) -> list[dict[str, Any]]:
         """人民币贷款（含同比、环比、累计）。``RPT_ECONOMY_RMB_LOAN``，225 期。"""
-        return DatacenterSessionMixin._macro_rows(
+        return self._macro_rows(
             "macro_loan", size=size, page=page, all_pages=all_pages, max_pages=max_pages
         )
 
-    @staticmethod
     def macro_retail(
+        self,
         *,
         size: int = 100,
         page: int = 1,
@@ -476,12 +477,12 @@ class DatacenterSessionMixin:
 
         ``RPT_ECONOMY_TOTAL_RETAIL``，209 期。
         """
-        return DatacenterSessionMixin._macro_rows(
+        return self._macro_rows(
             "macro_retail", size=size, page=page, all_pages=all_pages, max_pages=max_pages
         )
 
-    @staticmethod
     def macro_asset_invest(
+        self,
         *,
         size: int = 100,
         page: int = 1,
@@ -489,12 +490,12 @@ class DatacenterSessionMixin:
         max_pages: int = 50,
     ) -> list[dict[str, Any]]:
         """固定资产投资（含同比、环比、累计）。``RPT_ECONOMY_ASSET_INVEST``，161 期。"""
-        return DatacenterSessionMixin._macro_rows(
+        return self._macro_rows(
             "macro_asset_invest", size=size, page=page, all_pages=all_pages, max_pages=max_pages
         )
 
-    @staticmethod
     def macro_industrial(
+        self,
         *,
         size: int = 100,
         page: int = 1,
@@ -502,12 +503,12 @@ class DatacenterSessionMixin:
         max_pages: int = 50,
     ) -> list[dict[str, Any]]:
         """工业增加值（同比、累计）。``RPT_ECONOMY_INDUS_GROW``，205 期。"""
-        return DatacenterSessionMixin._macro_rows(
+        return self._macro_rows(
             "macro_industrial", size=size, page=page, all_pages=all_pages, max_pages=max_pages
         )
 
-    @staticmethod
     def macro_reserve_ratio(
+        self,
         *,
         size: int = 100,
         page: int = 1,
@@ -519,12 +520,12 @@ class DatacenterSessionMixin:
         ``RPT_ECONOMY_DEPOSIT_RESERVE``，58 期。降准是 A 股最直接的流动性
         事件之一，``INTEREST_RATE_BB``/``BA`` 是调整前/后的大型机构档。
         """
-        return DatacenterSessionMixin._macro_rows(
+        return self._macro_rows(
             "macro_reserve_ratio", size=size, page=page, all_pages=all_pages, max_pages=max_pages
         )
 
-    @staticmethod
     def macro_forex_reserve(
+        self,
         *,
         size: int = 100,
         page: int = 1,
@@ -532,13 +533,13 @@ class DatacenterSessionMixin:
         max_pages: int = 50,
     ) -> list[dict[str, Any]]:
         """外汇储备 / 黄金储备（含同比、环比）。``RPT_ECONOMY_GOLD_CURRENCY``，225 期。"""
-        return DatacenterSessionMixin._macro_rows(
+        return self._macro_rows(
             "macro_forex_reserve", size=size, page=page, all_pages=all_pages, max_pages=max_pages
         )
 
     # -- 排行 --------------------------------------------------------------- #
-    @staticmethod
     def rank(
+        self,
         market: str = "all_a",
         *,
         sort: str = "change_pct",
@@ -563,7 +564,7 @@ class DatacenterSessionMixin:
         """
         from .fundflow import EastmoneyRankSource
 
-        src = EastmoneyRankSource(client=_shared_http())
+        src = self._source(EastmoneyRankSource)
         try:
             return src.fetch_rows(
                 market, sort=sort, limit=limit, page=page, extra_fields=extra_fields
@@ -571,12 +572,11 @@ class DatacenterSessionMixin:
         finally:
             src.close()
 
-    @staticmethod
-    def hot_boards(limit: int = 10) -> list[dict[str, Any]]:
+    def hot_boards(self, limit: int = 10) -> list[dict[str, Any]]:
         """行业板块资金流排行（按主力净流入降序）。"""
         from .fundflow import EastmoneyRankSource
 
-        src = EastmoneyRankSource(client=_shared_http())
+        src = self._source(EastmoneyRankSource)
         try:
             return src.fetch_rows(
                 "industry",
@@ -587,9 +587,8 @@ class DatacenterSessionMixin:
         finally:
             src.close()
 
-    @staticmethod
     def sector_flow(
-        board: str = "industry", *, sort: str = "main_net", limit: int = 20, page: int = 1
+        self, board: str = "industry", *, sort: str = "main_net", limit: int = 20, page: int = 1
     ) -> list[dict[str, Any]]:
         """板块资金流排行（东财 push2 clist；金额单位元）。
 
@@ -611,14 +610,13 @@ class DatacenterSessionMixin:
         """
         from .fundflow import EastmoneyRankSource
 
-        src = EastmoneyRankSource(client=_shared_http())
+        src = self._source(EastmoneyRankSource)
         try:
             return src.fetch_rows(board, sort=sort, limit=limit, page=page)
         finally:
             src.close()
 
-    @staticmethod
-    def hot_rank(*, page: int = 1, size: int = 100) -> list[dict[str, Any]]:
+    def hot_rank(self, *, page: int = 1, size: int = 100) -> list[dict[str, Any]]:
         """股吧个股人气榜（按名次升序，100 条/页）。
 
         Returns
@@ -630,7 +628,7 @@ class DatacenterSessionMixin:
         """
         from .hot_rank import EastmoneyHotRankSource
 
-        src = EastmoneyHotRankSource(client=_shared_http())
+        src = self._source(EastmoneyHotRankSource)
         try:
             return src.fetch_hot_rank(page=page, size=size)
         finally:

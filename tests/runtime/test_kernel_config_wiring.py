@@ -330,7 +330,8 @@ def test_exhausted_deadline_fails_before_any_io(fake_tdx_client: Any) -> None:
 #: ``currentness`` 曾在此列（"运行期校验器尚不存在"），第 41 步接线后它已由
 #: ``atst/runtime/freshness.py`` 直接读取，豁免因此撤销：字段该受判据管。
 _FIELD_EXEMPTIONS = {
-    "options_json": "存储形态：执行面读的是解码后的 ``spec.options`` 袋",
+    # 复审 D11：``options_json`` 已不是 dataclass 字段（options 袋结构化存储），
+    # 兼容属性由 ``self.options`` 现算，故不再需要豁免。
     "schema_version": "契约版本戳：进 fingerprint 与 wire，不是执行输入",
 }
 
@@ -441,9 +442,9 @@ def test_deadline_ms_reaches_the_transport_layer() -> None:
 def test_query_spec_field_exemptions_still_hold() -> None:
     """每条豁免都要在源码里留着可核验的形状，否则豁免本身失效。
 
-    统一规则：被豁免的字段必须是**数据身份/存储形态**——即被 ``QuerySpec.options``
-    （袋的解码处）或 ``QueryPlanner._payload``（数据身份的分子）读到。哪天它连身份
-    都不进了，说明它已彻底死亡，应当删除而不是继续豁免。
+    统一规则：被豁免的字段必须进入 ``QueryFingerprint._payload``（数据身份的分子）。
+    复审 D11 起 ``options_json`` 不再是字段、``options`` 袋由执行面直接读取，
+    "袋的解码处"那条通路已消失，豁免表因此只剩 schema_version。
     """
 
     import ast
@@ -471,10 +472,9 @@ def test_query_spec_field_exemptions_still_hold() -> None:
                 }
         raise AssertionError(f"spec.py/fingerprint.py 里找不到 {target}()，豁免前提已失效")
 
-    bag = read_inside("options")
     identity = read_inside("_payload")
-    stale = sorted(name for name in _FIELD_EXEMPTIONS if name not in bag | identity)
-    assert stale == [], f"豁免字段既不进 options 袋也不进数据身份，应删除而非豁免：{stale}"
+    stale = sorted(name for name in _FIELD_EXEMPTIONS if name not in identity)
+    assert stale == [], f"豁免字段不进数据身份，应删除而非豁免：{stale}"
 
 
 # --------------------------------------------------------------------------- #

@@ -56,8 +56,11 @@ FORBIDDEN_NAMES = {
 FORBIDDEN_CALLS = ("WebQuoteClient(", "web_session(")
 
 #: QuerySpec fields whose only reader is a property inside the spec itself.
-#: Each entry is re-verified by ``test_query_spec_store_only_fields_are_still_reached``.
-_QUERY_SPEC_STORE_ONLY_FIELDS = frozenset({"options_json"})
+#:
+#: 复审 D11 之后这表是空的：``options_json`` 不再是存储字段，而是由结构化
+#: ``options`` 现算的兼容属性（见 ``test_query_spec_options_are_structural``）。
+#: 保留空表与下面的判据，是为了让"豁免表空了就没人管"这件事自己变成一条待测断言。
+_QUERY_SPEC_STORE_ONLY_FIELDS = frozenset()
 
 
 def _imported_names(tree: ast.AST) -> set[str]:
@@ -310,28 +313,46 @@ def test_every_query_spec_field_is_consumed() -> None:
     assert phantoms == [], f"QuerySpec 字段无人消费（幻影开关）：{phantoms}"
 
 
-def test_query_spec_store_only_fields_are_still_reached() -> None:
-    """豁免表不是免检通道：被豁免的字段必须真的经由属性袋进入执行面。
+def test_query_spec_options_are_structural() -> None:
+    """复审 D11：``options`` 是唯一存储形态，``options_json`` 只做 wire 编码。
 
-    ``options_json`` 是存储形态，执行面读的是解码后的 ``spec.options``；豁免它的前提
-    是那条链仍在，属性一旦改名本门禁立刻红。
+    旧形状是"存 JSON 串 → 每次读都 ``json.loads`` → 明文凭证驻留解码结果"。
+    本门禁看三件事：结构化字段在 dataclass 上、JSON 串只是派生属性、
+    执行面读的是结构化袋。任一条倒车都红。
     """
-    # P2-1：options_json 的解码点在 atst/query/spec.py（原 query.py）。
+    import dataclasses
+
+    from atst.query import QuerySpec
+
+    fields = {item.name for item in dataclasses.fields(QuerySpec)}
+    assert "options" in fields, "options 袋退回属性/字符串：判据失去结构化抓手"
+    assert "options_json" not in fields, "options_json 又变回存储字段：出现第二份真相源"
+
     source = (ROOT / "atst" / "query" / "spec.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
-    decoded = {
-        node.attr
-        for call in ast.walk(tree)
-        if isinstance(call, ast.Call)
-        and isinstance(call.func, ast.Attribute)
-        and call.func.attr == "loads"
-        for arg in call.args
-        for node in ast.walk(arg)
-        if isinstance(node, ast.Attribute)
-    }
-    for field in _QUERY_SPEC_STORE_ONLY_FIELDS:
-        assert field in decoded, f"{field} 已不再被 json.loads 解码，豁免不再成立"
-        assert f"self.{field}" in source, f"{field} 没有被任何属性读取"
+    prop = next(
+        (
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef) and node.name == "options_json"
+        ),
+        None,
+    )
+    assert prop is not None, "spec.py 里没有 options_json 兼容属性"
+    derived_from_options = any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_canonical_options"
+        and any(
+            isinstance(arg, ast.Attribute)
+            and isinstance(arg.value, ast.Name)
+            and arg.value.id == "self"
+            and arg.attr == "options"
+            for arg in node.args
+        )
+        for node in ast.walk(prop)
+    )
+    assert derived_from_options, "options_json 不再由 self.options 现算：wire 形态可能与内核分叉"
     assert "plan.spec.options" in (ROOT / "atst" / "runtime" / "executor.py").read_text(
         encoding="utf-8"
     ), "options 袋不再是执行面输入"

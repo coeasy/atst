@@ -132,7 +132,7 @@ kind 显式抛 `ValueError`（消息里带合法值全集），既不做大小�
 ### 交易面（TradeClient，只有库面且仅模拟）
 
 `labs.trade` 是 0x1000 交易协议的独立面：帧编解码、密码混淆、查询类别词表和一台模拟券商
-都在库里，但**只有库面**——CLI 的 32 支子命令、HTTP 的 12 路由、WS 的 13 方法、MCP 的 9 工具
+都在库里，但**只有库面**——CLI 的 33 支子命令、HTTP 的 12 路由、WS 的 13 方法、MCP 的 10 工具
 都不挂它。这不是漏接线，是红线：本库不接真实券商，`SocketTransport.connect()` 一律抛
 `TradingUnavailable` `[E4030]`。
 
@@ -553,6 +553,7 @@ status / Provider / Channel / default_provider / 中文别名：
 atst capabilities --search 龙虎榜          # {"capabilities": ["longhu", ...]}
 atst capabilities --describe longhu        # {"capability": {...}}
 atst capabilities --status offline         # 只回离线能力名
+atst schema longhu                         # 该能力的参数契约（JSON Schema，供 Agent 组装 --kwargs）
 ```
 
 tdx 这条链上有 6 个名字一调就必然失败，全部踩在被账本判 `offline` 的命令上。下表由
@@ -1029,7 +1030,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-### MCP stdio（9 工具）
+### MCP stdio（10 工具）
 
 ```python
 from atst.server.mcp import create_mcp_server, TOOLS
@@ -1123,7 +1124,7 @@ HTTP 面这条路由**只读本地代码表**（`root` 默认 `data/`），不�
 `--doctor` 则不联网体检"清单 vs `data/day/` 的缺口 / 空文件 / 落伍 / 断点漂移"。
 详见 `docs/cookbook/08_daily_history_sync.md`。
 
-### CLI（33 子命令 / 38 个叶子命令）
+### CLI（33 子命令 / 40 个叶子命令）
 
 ```bash
 atst --help

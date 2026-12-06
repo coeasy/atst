@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from atst.errors import WebSourceError
-from atst.sources._session_baidu import BaiduSessionMixin
+from atst.sources.session import web_session
 
 pytestmark = pytest.mark.unit
 
@@ -85,7 +85,7 @@ def test_baidu_kline_records_constructor_and_call(
             return [{"symbol": symbol}]
 
     monkeypatch.setattr("atst.sources.baidu.adapters.BaiduSource", Fake)
-    out = BaiduSessionMixin.baidu_kline("600519", period="1w", count=10, end_time=123)
+    out = web_session("sina").baidu_kline("600519", period="1w", count=10, end_time=123)
     assert out == [{"symbol": "600519"}]
     inst = instances[0]
     assert inst.client is sentinel
@@ -116,9 +116,9 @@ def test_baidu_minute_ticks_quote_delegate(monkeypatch: pytest.MonkeyPatch) -> N
             return {"q": 1}
 
     monkeypatch.setattr("atst.sources.baidu.adapters.BaiduSource", Fake)
-    assert BaiduSessionMixin.baidu_minute("600519") == ["m"]
-    assert BaiduSessionMixin.baidu_ticks("600519", limit=5) == ["t"]
-    assert BaiduSessionMixin.baidu_quote("600519") == {"q": 1}
+    assert web_session("sina").baidu_minute("600519") == ["m"]
+    assert web_session("sina").baidu_ticks("600519", limit=5) == ["t"]
+    assert web_session("sina").baidu_quote("600519") == {"q": 1}
     assert [inst.closed for inst in instances] == [True, True, True]
     assert instances[1].calls == [("fetch_ticks", ("600519",), {"limit": 5})]
 
@@ -138,7 +138,7 @@ def test_baidu_valuation_history_dedupes_indicators(monkeypatch: pytest.MonkeyPa
         "BaiduSource",
         fetch_valuation_history=fetch_valuation_history,
     )
-    out = BaiduSessionMixin.baidu_valuation_history(
+    out = web_session("sina").baidu_valuation_history(
         "sh600519", indicators=("总市值", "总市值", "市净率"), period="近三年"
     )
     assert list(out) == ["总市值", "市净率"]
@@ -158,11 +158,11 @@ def test_fund_methods_delegate(monkeypatch: pytest.MonkeyPatch) -> None:
         fetch_estimate={"code": "161725"},
         fetch_fund_list=[{"code": "161725"}],
     )
-    assert BaiduSessionMixin.fund_nav_history("161725", page_size=20, page_index=2) == [
+    assert web_session("sina").fund_nav_history("161725", page_size=20, page_index=2) == [
         {"date": "2026-11-20"}
     ]
-    assert BaiduSessionMixin.fund_estimate("161725") == {"code": "161725"}
-    assert BaiduSessionMixin.fund_list() == [{"code": "161725"}]
+    assert web_session("sina").fund_estimate("161725") == {"code": "161725"}
+    assert web_session("sina").fund_list() == [{"code": "161725"}]
 
 
 def test_index_constituents_and_margin_delegate(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -178,8 +178,8 @@ def test_index_constituents_and_margin_delegate(monkeypatch: pytest.MonkeyPatch)
         "EastmoneyMarginSource",
         fetch_margin=[{"code": "600519"}],
     )
-    assert BaiduSessionMixin.index_constituents("sh000300") == [{"code": "600519"}]
-    assert BaiduSessionMixin.margin("600519", days=3, page=2, size=50) == [{"code": "600519"}]
+    assert web_session("sina").index_constituents("sh000300") == [{"code": "600519"}]
+    assert web_session("sina").margin("600519", days=3, page=2, size=50) == [{"code": "600519"}]
 
 
 def test_suggest_and_search_symbols_filter(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -196,9 +196,9 @@ def test_suggest_and_search_symbols_filter(monkeypatch: pytest.MonkeyPatch) -> N
     ]
     _install(monkeypatch, "atst.sources.sina.adapters", "SuggestSource", fetch_suggest=rows)
 
-    assert BaiduSessionMixin.suggest("mt", limit=3) == rows
+    assert web_session("sina").suggest("mt", limit=3) == rows
     # 指定市场：上游按 limit*4 拉取，本地过滤后再截断
-    out = BaiduSessionMixin.search_symbols("x", limit=2, market="sh")
+    out = web_session("sina").search_symbols("x", limit=2, market="sh")
     assert out == [
         {
             "code": "600519",
@@ -209,11 +209,11 @@ def test_suggest_and_search_symbols_filter(monkeypatch: pytest.MonkeyPatch) -> N
         }
     ]
     # 已有 display 的行不被覆盖
-    assert BaiduSessionMixin.search_symbols("x", limit=5, market="hk")[0]["display"] == "腾讯控股"
+    assert web_session("sina").search_symbols("x", limit=5, market="hk")[0]["display"] == "腾讯控股"
     # 无匹配市场返回空
-    assert BaiduSessionMixin.search_symbols("x", market="bj") == []
+    assert web_session("sina").search_symbols("x", market="bj") == []
     # 不指定市场时，凑够 limit 立即截断
-    assert [r["code"] for r in BaiduSessionMixin.search_symbols("x", limit=2)] == [
+    assert [r["code"] for r in web_session("sina").search_symbols("x", limit=2)] == [
         "600519",
         "000001",
     ]
@@ -221,7 +221,7 @@ def test_suggest_and_search_symbols_filter(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_index_list_is_offline_catalog() -> None:
     """指数目录是本地静态数据，带 name/symbol/market/code 四列。"""
-    rows = BaiduSessionMixin.index_list()
+    rows = web_session("sina").index_list()
     assert {"name": "上证指数", "symbol": "sh000001", "market": "sh", "code": "000001"} in rows
     assert all(len(r["symbol"]) == 8 for r in rows)
 
@@ -239,7 +239,7 @@ def test_wencai_forwards_cookie(monkeypatch: pytest.MonkeyPatch) -> None:
             return [{"query": query}]
 
     monkeypatch.setattr("atst.sources.wencai.WencaiSource", Fake)
-    out = BaiduSessionMixin.wencai("macd金叉", page=2, limit=30, cookie="hexin-v=1")
+    out = web_session("sina").wencai("macd金叉", page=2, limit=30, cookie="hexin-v=1")
     assert out == [{"query": "macd金叉"}]
     assert instances[0].kwargs["cookie"] == "hexin-v=1"
     assert instances[0].calls == [("fetch_strategy", ("macd金叉",), {"page": 2, "limit": 30})]
@@ -259,7 +259,7 @@ def test_upstream_error_propagates_and_closes(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr("atst.sources.baidu.adapters.BaiduSource", Fake)
     with pytest.raises(WebSourceError, match="upstream down") as caught:
-        BaiduSessionMixin.baidu_quote("600519")
+        web_session("sina").baidu_quote("600519")
     assert caught.value.code == "E7000"
     assert instances[0].closed is True
 
@@ -272,5 +272,5 @@ def test_empty_payload_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
         fetch_constituents=[],
     )
     _install(monkeypatch, "atst.sources.adapters_fund", "FundSource", fetch_nav_history=[])
-    assert BaiduSessionMixin.index_constituents("000300") == []
-    assert BaiduSessionMixin.fund_nav_history("161725") == []
+    assert web_session("sina").index_constituents("000300") == []
+    assert web_session("sina").fund_nav_history("161725") == []

@@ -49,17 +49,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from ._session_market import _shared_http
+# D1/D2 测试注入缝：生产路径不读，由会话级 _http() 统一取客户端。
+from ._session_market import _shared_http  # noqa: F401
+from ._session_runtime import SessionRuntime
 
 __all__ = ["SectorMacroSessionMixin"]
 
 
-class SectorMacroSessionMixin:
+class SectorMacroSessionMixin(SessionRuntime):
     """行业指数 / 概念指数 / 宏观经济 / 可转债。"""
 
     # -- 行业指数 ----------------------------------------------------------- #
-    @staticmethod
     def industry_index(
+        self,
         *,
         report_date: str = "",
         board_code: str = "",
@@ -92,7 +94,7 @@ class SectorMacroSessionMixin:
             filters.append(f'REPORT_DATE="{report_date}"')
         if board_code:
             filters.append(f'BOARD_CODE="{board_code}"')
-        src = EastmoneyDataCenterSource(report="industry_index", client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report="industry_index")
         try:
             return src.fetch_rows(
                 filters=filters,
@@ -105,8 +107,8 @@ class SectorMacroSessionMixin:
             src.close()
 
     # -- 概念指数成分 ------------------------------------------------------- #
-    @staticmethod
     def concept_index(
+        self,
         *,
         index_code: str = "",
         size: int = 50,
@@ -128,7 +130,7 @@ class SectorMacroSessionMixin:
         filters: list[str] = []
         if index_code:
             filters.append(f'INDEX_CODE="{index_code}"')
-        src = EastmoneyDataCenterSource(report="concept_index", client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report="concept_index")
         try:
             return src.fetch_rows(
                 filters=filters,
@@ -141,8 +143,8 @@ class SectorMacroSessionMixin:
             src.close()
 
     # -- 宏观经济: CPI ------------------------------------------------------ #
-    @staticmethod
     def macro_cpi(
+        self,
         *,
         size: int = 50,
         page: int = 1,
@@ -159,7 +161,7 @@ class SectorMacroSessionMixin:
         """
         from .corporate import EastmoneyDataCenterSource
 
-        src = EastmoneyDataCenterSource(report="macro_cpi", client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report="macro_cpi")
         try:
             return src.fetch_rows(
                 sort_columns="REPORT_DATE",
@@ -171,8 +173,8 @@ class SectorMacroSessionMixin:
             src.close()
 
     # -- 宏观经济: PPI ------------------------------------------------------ #
-    @staticmethod
     def macro_ppi(
+        self,
         *,
         size: int = 50,
         page: int = 1,
@@ -186,7 +188,7 @@ class SectorMacroSessionMixin:
         """
         from .corporate import EastmoneyDataCenterSource
 
-        src = EastmoneyDataCenterSource(report="macro_ppi", client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report="macro_ppi")
         try:
             return src.fetch_rows(
                 sort_columns="REPORT_DATE",
@@ -198,8 +200,8 @@ class SectorMacroSessionMixin:
             src.close()
 
     # -- 宏观经济: GDP ------------------------------------------------------ #
-    @staticmethod
     def macro_gdp(
+        self,
         *,
         size: int = 50,
         page: int = 1,
@@ -215,7 +217,7 @@ class SectorMacroSessionMixin:
         """
         from .corporate import EastmoneyDataCenterSource
 
-        src = EastmoneyDataCenterSource(report="macro_gdp", client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report="macro_gdp")
         try:
             return src.fetch_rows(
                 sort_columns="REPORT_DATE",
@@ -227,8 +229,8 @@ class SectorMacroSessionMixin:
             src.close()
 
     # -- 可转债列表 --------------------------------------------------------- #
-    @staticmethod
     def convertible_bonds(
+        self,
         *,
         size: int = 50,
         page: int = 1,
@@ -246,7 +248,7 @@ class SectorMacroSessionMixin:
         """
         from .corporate import EastmoneyDataCenterSource
 
-        src = EastmoneyDataCenterSource(report="convertible_bonds", client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report="convertible_bonds")
         try:
             return src.fetch_rows(
                 sort_columns=sort_columns,

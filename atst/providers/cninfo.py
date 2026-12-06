@@ -55,6 +55,6 @@ BINDINGS: tuple[CapabilityBinding, ...] = (
         channel="catalog",
         backend="web_session",
         method="interactive_qa",
-        source="sina",
+        source="cninfo",
     ),
 )

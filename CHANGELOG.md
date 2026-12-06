@@ -9,16 +9,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 暂无。
 
-## [2.3.0] - 未发布（兼容重构批次）
+## [2.3.0] - 未发布（兼容重构 + 架构复审合并批次）
 
-兼容重构批次（2026-11-28 现算审查 + 兼容方案）。**没有任何公开名称、签名或字段被删除**：
-本批次的全部改动要么是修复，要么是追加式字段/开关/命令。逐项落地状态与证据见
-`docs/PROJECT_REVIEW_AND_COMPATIBLE_REFACTOR.md`，迁移说明见 `docs/migration/v2_3.md`。
+本版把**两个都未发布**的批次合并成一个版本号：2026-12 架构复审批次（原计划 2.4.0）
+与 2026-11-28 兼容重构批次（原计划 2.3.0）。两者都只存在于仓库，从未打 tag、从未上传
+PyPI；拆成两个版本号会出现「2.3.0 的代码里已经含有 2.4.0 的内容」这种假账，故合并发布。
+原 2.4.0 编号作废——`docs/REFACTOR_PLAN_V2.4.md` 作为历史方案文档保留文件名，正文已注明
+本批以 2.3.0 发布。
 
-> 版本号先落在 CHANGELOG 而不改 `__version__`：读者入口（README / quickstart）的
-> 「最新版本」口径必须跟着 PyPI 事实走，在真正打 tag 发布之前写 2.3.0 会是假话。
+### 一、架构复审批次（2026-12 复审）
 
-### Added
+2026-12 架构复审落地（第一批：阶段 0 / 1 / 3 + 阶段 2 的溯源收口；
+第二批：阶段 2.4 溯源真值与 host 对拍；第三批：阶段 3 的返回契约与结构化 options；
+第四批：阶段 2 主体的会话级预算/生命周期；第五批：阶段 4 四面判据与阶段 5 eastmoney 绑定外置；第六批：阶段 6 TypedDict 生成；第八批：A6 双栈行为矩阵）。
+方案与剩余项见 `docs/ARCHITECTURE_REVIEW_AND_REFACTOR_2026-12.md`，债务登记见 `docs/tech-debt.md`。
+
+#### Added
+
+- **能力参数契约 `atst.providers.schema`**：`capability_schema(capability)` 从实现签名现读 JSON Schema（参数名/类型/默认值/必填/位置参数），核心能力取 `Client` 方法签名、`web_adapter` 取 factory 类方法签名、`composed` 如实标 `manual`。不落第二份手写表。
+- **`atst schema <capability>`**：CLI 新增子命令，输出该能力的参数契约（`--provider` / `--channel` 可选）。这是 `atst query` 通用面第一次有机器可读的形状。
+- **MCP `capabilities` 工具支持 `capability` 参数**：传能力名返回其参数契约，不传仍是名字列表；`query_capability` 前可先看形状。
+- **启动审计校验 `meta.method` 存在性**：`audit_runtime` 现在对每条迁移绑定解析实现（`web_session` / `tdx_client` / `direct_adapter` / `web_adapter`），方法名拼错启动即红，不再等一次真实请求炸 `AttributeError`。
+- **文档数字契约测试**：`ARCHITECTURE.md` / `docs/api/README.md` / `docs/api/interfaces.md` 的「N 工具」「N 叶子命令」由 `tests/architecture/test_doc_numbers.py` 与运行时现算对拍。
+- **TODO 白名单判据**：`tests/architecture/test_todo_allowlist.py` 把 `TODO/FIXME` 限制在模板生成器与扫描器内。
+- **session 静态方法冻结阀**：`tests/architecture/test_session_staticmethod_freeze.py` 冻结 `_session_*.py` 的 `@staticmethod` 数量（第四批从基线 183 升级为 0 容忍），禁止继续复制「静态方法 + 硬编码源 + 共享 client」的形状；同时判据要求每个域 Mixin 显式声明 `SessionRuntime`。
+- **会话级预算与生命周期**：183 个 `@staticmethod` 全部迁移为实例方法，统一经 `self._source()` 注入会话私有 client 与 timeout 并登记生命周期，`self._http()` 惰性建客户端，`close()` 一次释放；既有测试注入缝由 `_injected_http()` 兼容，公开 API 不变。
+- **`SessionRuntime` Protocol**（`atst/sources/_session_runtime.py`）：21 个域 Mixin 的静态契约，声明 `_source` / `_http` / `_timeout` / `_sources`，使 `mypy atst/` 的 144 个 `attr-defined` 归零。
+- **生成的 kwargs TypedDict**（`atst/_typing/capabilities.pyi`）：201 条带参能力的 `TypedDict` 与 `CAPABILITY_KWARGS` 映射，由 `python -m atst._typing.generate` 从实现签名现读生成；`--check` 供 CI 判同步。
+- **溯源真值对拍判据**：`tests/sources/test_provenance_truthfulness.py` 拦截 `HttpClient` 跑全部 237 条 `web_session` 绑定，断言实际出站 host 的厂商等于绑定声明的 `source`；未登记的 host、跨厂商的能力、"声称本地却联网"的绑定一律失败。这是「无静默换源」旗舰不变量第一次有了机械判据。
+- **`LOCAL_SOURCE`（`builtin`）**：为「进程内静态表」提供无上游的溯源标记；`WebQuoteSession` 接受该源名但明确拒绝为其创建 HTTP 传输。
+- **返回契约声明（`atst.providers.result_contract`）**：`CapabilityBinding` 新增 `row_shape` / `empty_semantics`，核心能力由 `CORE_RESULT_CONTRACTS` 声明。声明 `rows` 的能力在出口统一为 canonical dict 行，规范不成 dict 抛 `ContractError`(E4070)；空结果告警由声明驱动，不再写死在 `if cap == "bars"` 里。
+- **`ContractError`（E4070）**：Provider 返回形状违约的专属错误，归入 `DataError` 子树。
+
+#### Changed
+
+- **覆盖率地板 77 → 87**：依据仓库内 `coverage.xml` 的 `line-rate="0.9049"`，留 3 个点余量；只升不降。
+- **逐文件地板表按 2026-12-05 实测重算**（`scripts/gen_coverage_floors.py --write`，唯一受支持的写法）：补齐 6 个此前没有地板的新模块（`_typing/`、`providers/_bindings/eastmoney.py`、`providers/result_contract.py`、`providers/schema.py`、`sources/_session_runtime.py`）——没有地板 = 闸门空转。全包 line 覆盖率 88.55%，`fail_under=87`。
+- **`upstream_for` fail-closed**：`web_session` 绑定缺 `source` 时不再回落 `"sina"`，改抛 `CompatibilityError`——溯源不再为来源不明的数据发通行证。
+- **121 条错误 `source` 修正为真值**：`derived` 的 117 条 catalog 绑定过去一律写死 `sina`，实测只有 5 条真走新浪，现按厂商分组登记（东财 106 / 腾讯 2 / 同花顺 2 / 华尔街见闻 1 / 巨潮 1 / 新浪 5）；`baidu`、`cninfo`、`iwencai`、`sina:fund_flow`、`builtin` 同步修正。`Provenance.upstream` 现在说真话，新增能力漏登记会在 import 期报错。
+- **`SOURCE_ALIASES` 覆盖全部规范源名**：由 `KNOWN_SOURCES` 派生，否则溯源正确的 `source="eastmoney"` / `"ths"` 等绑定会在构造会话时被误判「未知行情源」。
+- **`QuerySpec.options` 结构化（D11）**：`options` 袋改为不可变映射，是唯一存储形态；`options_json` 保留为派生 wire 属性，由映射现算。不可序列化的值在构造期拒绝，不再等到执行面读取时才炸；明文凭证不再以 JSON 串驻留。
+- **`web` 配置段语义写明**：`WebConfig` 文档明确该段只服务 legacy `WebQuoteClient`，单内核不读；`web.rate_limit` 不再是"看起来生效"的旋钮。
+- **`SourceSpec.capabilities` 定位写明**：它是 sources 层的独立词表与独立对账账本，不参与路由；保留是为了让 audit 两侧不同源。
+- **eastmoney 绑定外置**：94 条 `CapabilityBinding` 从 `providers/eastmoney.py` 搬到 `providers/_bindings/eastmoney.py`，主模块再导出；公开导入路径与 `docs/generated/` 均不变。
+- **同步/异步双栈行为矩阵**（`tests/transport/test_pool_behavior_matrix.py`）：同一份故障脚本驱动两张连接池，逐项断言熔断计数、代际号、租约/退役槽位、空闲清扫与关停语义一致。
+
+#### Fixed
+
+- **`trades` 显式 `count=0` 拿到空数组**（2026-12-05 真机，P0）：`_TRADE_TODAY_DEFAULT_COUNT` 之前并不存在，`count<=0` 被原样写进 0x0FC5 请求体，TDX 服务端照字面回 0 行——而契约写的是「`count=0` → Provider 缺省」。调用方按契约省掉 `count`，拿到的是 `[]` 而不是逐笔。现在 `count<=0` 一律折算成 120（单请求默认笔数），显式 `count` 原样下发，负数仍在构造期 `ValidationError`。判据 `tests/client/test_trade_today_default_count.py` 直接查请求体里的整数，不靠返回值反推。
+- **`verify_interfaces.py` 的「假绿」**（2026-12-05，P0 级门禁缺陷）：`query:bars` 探针把 `--kwargs_json` 写成了不存在的 flag，argparse 以 exit 2 退出，脚本却把「进程非零但 stderr 不像 argv 错」的宽松判据判成 `OK`——一个从没发出过请求的探针，在发布门禁上显示为绿。现在 flag 改为 `--kwargs`，并给探针加了 `expect_parse_error` 字段：**只有显式声明「这条探针就是来验参数拒绝的」时**，exit 2 才算通过；其余探针拿到 exit 2 一律判失败。判据 `tests/compatibility/test_interface_matrix_contract.py` 用 AST 钉死这两条，防止回退。
+- **`--strict-alive` 被文档已下线的能力拖红**（2026-12-05）：发布门禁把 `security_list` 这类账本 `offline`、文档也写明停答的能力算成「非绿」而整体失败，于是门禁永远红、没人再当真。现在 `OFFLINE_IDS` 里的探针不参与 strict 判定（它们由 `docs/tdx_status.md` 的 ⛔ 行单独登记），strict 只对「声称可用」的能力负责。
+- **主机池长期停在 13 台存活**（2026-12-05）：`DEFAULT_HOST_POOL` 里的社区候选大量过期，实测存活 13/29、最好 RTT 22.6ms。用 `atst hosts discover` + 三样本复测重排后，64/79 台 7709 端点存活、最好 RTT 8.7ms；历史失效端点降级为 fallback 并标注实测日期，扩展/商品/MAC 三族 0 台可达如实标 `needs_verify`。
+- **`docs/tdx_status.md` 的判据此前并不存在**（2026-12-05）：文档两处写着「判据是 `tests/architecture/test_tdx_status_matrix.py`」，而那个文件从来没有被创建过——矩阵表可以随便写一个账本里没有的命令号、把 offline 命令标 ✅，全量测试照样绿。现在判据真的存在：存在性、✅⇔`online`+`verified`、⛔⇔真发不出去、停答/降级命令必须登记且不重复，四条轴逐格对拍账本与 `_OFFLINE_FALLBACK_OK`。
+- **`hosts scan` 声称扫全池、实际被 64 台上限截断**（2026-12-05，池子扩容后才暴露）：`_cmd_hosts_scan` 走 `resolve_hosts(max_hosts=64)` 取候选，而池子从 29 台扩到 79 台后，被截掉的 15 台恰好是 score 最低、**从没测过**的那批——正是最需要这次探测的。新增 `atst.transport.hosts.candidate_pool()`（巡检口径，不排序不截断）与 `resolve_hosts()`（运行时选择器，8/64 上限）分工，`hosts scan` 改走前者；`test_hosts_scan_probes_the_whole_candidate_pool_not_the_top_eight` 从此真的能分辨「全池」与「前 N 台」。
+- **两处「写了守卫但没有判据」的守卫**（2026-12-05）：`audit_runtime` 的两个 `raise RuntimeError`（坏 `executor_name` / 实现方法缺失）与 `derived._UPSTREAM_GROUPS` 的 import 期覆盖断言，过去都没有任何测试真的把它们踩进去——`raise` 那几行永远拿不到覆盖率，等于「拼错名字启动即红」只是一句话。现在 `audit_runtime` 的错误分支有判据（含 `lru_cache` 清缓存，否则错误分支会被上一条用例的成功报告饿死），`derived` 的守卫抽成 `_assert_upstream_coverage()` 并补「缺登记 / 多登记」两条判据，import 期行为不变。
+- **可达性门禁把类型面判成孤儿**（2026-12-05）：`atst._typing` / `atst._typing.generate` 是类型面生成包，`capabilities.pyi` 只给 mypy/pyright 读、运行期零字节码，生产代码**不该** import 它，于是 `audit_reachability --strict` 直接红。已登记进 `scripts/_reach_allow.txt` 并写明消费方（`python -m atst._typing.generate --check`、CI docs-check、`tests/architecture/test_typeddict_generated.py`）。
+- **原创性门禁的假阳性**（2026-12-05）：生成的 `capabilities.pyi` 头部写着 `Source: ... (derived from real signatures)`，命中抄袭指纹 `Derived from`，`check_originality --strict` 把两个生成物判成 `SUSPICIOUS`。生成头改为 `read from live signatures`——判据不动、措辞让路，因为这里说的不是"抄自谁"而是"从哪现读"。
+
+### 二、兼容重构批次（2026-11-28 现算审查 + 兼容方案）
+
+**没有任何公开名称、签名或字段被删除**：本批次的全部改动要么是修复，要么是追加式
+字段/开关/命令。逐项落地状态与证据见 `docs/PROJECT_REVIEW_AND_COMPATIBLE_REFACTOR.md`，
+迁移说明见 `docs/migration/v2_3.md`。
+
+#### Added
 
 - **`Provenance.steps`**（阶段 2）：组合能力的每条子调用各记一格 `capability/provider/channel/upstream`，随结果上 wire；直连查询的 wire 形状不变（空元组不下发）。子查询的 warnings 同时汇入外层 `ResultMeta.warnings`。
 - **`web_amount_all_zero` / `web_amount_partially_missing`**（阶段 5）：Web 源 K 线 `amount` 缺失时如实说破——整批缺与个别行缺分开记，`strict=True` 下按既有口径升级为失败。此前新浪日线整批 `0.0` 零告警，调用方拿它算均价会得到 `inf`。
@@ -28,7 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`tests/live/test_service_faces_live.py`**：CLI/HTTP/WS/MCP 四面各跑 quotes / bars / snapshot 的**真实** Client 冒烟（此前四面的判据全部用 FakeClient，只能证明字段翻译，证明不了链路）。
 - **`UNVERIFIED_FAMILY_METHODS`** 单点导出（阶段 3）：能力发现与客户端拦截闸共用同一份名单，杜绝两处漂移。
 
-### Changed
+#### Changed
 
 - **组合子调用全部走主内核**（阶段 2）：`event_source="tdx"` 的复权事件与本地 vipdoc 直读不再是私有旁路，改经 `execute_subquery`，因此出处与告警随结果上 wire。
 - **六种核心方法共用 auto 入口**（阶段 2）：`snapshot` / `minute` / `trades` / `security_count` / `security_list` 与 `quotes` / `bars` 一样经 `QuerySpec → execute`，`provider="auto"` 走同一套候选编排。
@@ -37,7 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **L2 置信度按证据分级**（阶段 3）：账本 `verified=True` 给 0.9，未验证给 0.5（`ok` 仍为真），不再"是 L2 就 0.9"。
 - **双异步栈撤销弃用**（阶段 4）：`AsyncTdxClient` / `AsyncConnectionPool` 重新定义为**受支持的底层协议 API**（与业务面 `AsyncClient` 分层），不再发 `DeprecationWarning`；原"计划物理删除"的文档口径作废。
 
-### Fixed
+#### Fixed
 
 - **连接池持锁做磁盘 I/O 的全池死锁**（2026-11-29 审计 R9，P0）：后台测速线程曾在池锁内调用 `RankingStore().update()`（load→merge→save 的同步临时文件 + fsync + rename）。落盘一旦被拖住（慢盘 / 杀毒扫描 / 受限目录），池锁被长期持有，**所有请求线程全部卡死在等锁上**——真机复现为整批请求无限挂起。排名持久化现在移出池锁（账本自带内部锁，fail-open），池锁内只做代际校验与内存观测回写。
 - **发现面两接口能力集不一致**（2026-11-29 审计 R2，P0）：`capabilities()` 217 项 vs `capability_statuses()` 212 项——quotes / bars / snapshot / security_count / security_list 五个核心方法缺席状态面，调用方按状态面判断能力会漏掉最常用的五项。`capability_statuses()` 现在覆盖全部公开能力（核心能力按「存在可运营 Provider ⇒ alive」判定，与发现面同一口径），并有契约测试把两份集合钉成同一个。
@@ -49,7 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **fundgz 404 映射下线**（阶段 1）：HTTP 404 在状态收口处映射为 `SourceDeprecated`，不再当可重试网络错误。
 - **`Client.f10` 空 `filename`**（阶段 5）：入口当场 `ValidationError`（E1010、不可重试、带 `capability`），不再从 GBK 编码器深处抛一句没有上下文的错，并指路列目录的正确入口。
 
-### Removed
+#### Removed
 
 - 无。本批次**不删除**任何公开 API、命令、字段或能力；`security_list` 等实测不可用的能力保留入口并如实标 `offline`。
 

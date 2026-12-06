@@ -367,7 +367,10 @@ class TestHostsHandlers:
         import atst.transport.hosts as hosts_mod
 
         speedtest_mod = self._speedtest_mod()
-        monkeypatch.setattr(hosts_mod, "resolve_hosts", lambda *a, **kw: [self._entry("a")])
+        #: 注入点跟着实现走：``hosts scan`` 取的是 ``candidate_pool()``（巡检口径，全池），
+        #: 不是 ``resolve_hosts()``（运行时选择器，8/64 上限）。替换后者会让这条用例
+        #: 静默失效——实现继续读真池子，断言却只看见替身。
+        monkeypatch.setattr(hosts_mod, "candidate_pool", lambda *a, **kw: [self._entry("a")])
         saved: dict[str, Any] = {}
 
         def fake_save(entries, **kwargs):  # type: ignore[no-untyped-def]

@@ -16,9 +16,7 @@ from typing import Any
 
 import pytest
 
-from atst.sources._session_esg_chip import EsgChipSessionMixin
-from atst.sources._session_holders import HoldersSessionMixin
-from atst.sources._session_sector_macro import SectorMacroSessionMixin
+from atst.sources.session import web_session
 
 pytestmark = pytest.mark.unit
 
@@ -55,7 +53,7 @@ class TestHoldersMixin:
     def test_northbound_hold_filters(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#1 北向持股：symbol/hold_date/mutual_type 全部转成报表过滤条件。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeRowsSource)
-        rows = HoldersSessionMixin.northbound_hold(
+        rows = web_session("sina").northbound_hold(
             symbol="sh600519", hold_date="2026-06-30", mutual_type="001", size=10, page=2
         )
         assert rows == [{"report": "northbound_hold", "ok": True}]
@@ -73,13 +71,13 @@ class TestHoldersMixin:
     def test_northbound_hold_market_wide(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#2 北向持股：无参数=全市场，filters 为空。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeRowsSource)
-        HoldersSessionMixin.northbound_hold()
+        web_session("sina").northbound_hold()
         assert self._fetch_kwargs()["filters"] == []
 
     def test_top_holders_secucode_suffix(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#3 十大股东：以 SECUCODE（600519.SH）过滤，后缀随市场前缀。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeRowsSource)
-        HoldersSessionMixin.top_holders(symbol="sh600519", end_date="2026-06-30")
+        web_session("sina").top_holders(symbol="sh600519", end_date="2026-06-30")
         kw = self._fetch_kwargs()
         assert 'SECUCODE="600519.SH"' in kw["filters"]
         assert 'END_DATE="2026-06-30"' in kw["filters"]
@@ -88,15 +86,15 @@ class TestHoldersMixin:
     def test_top_holders_bj_suffix(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#4 十大股东：bj 前缀 → .BJ 后缀；未识别后缀回落 SZ。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeRowsSource)
-        HoldersSessionMixin.top_holders(symbol="bj830799")
+        web_session("sina").top_holders(symbol="bj830799")
         assert 'SECUCODE="830799.BJ"' in self._fetch_kwargs()["filters"]
-        HoldersSessionMixin.top_holders(symbol="us999999")
+        web_session("sina").top_holders(symbol="us999999")
         assert 'SECUCODE="999999.SZ"' in self._fetch_kwargs()["filters"]
 
     def test_unlock_stocks_date_range(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#5 解禁股票：begin/end 转成 FREE_DATE 区间过滤。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeRowsSource)
-        HoldersSessionMixin.unlock_stocks(symbol="sz000001", begin="2026-01-01", end="2026-12-31")
+        web_session("sina").unlock_stocks(symbol="sz000001", begin="2026-01-01", end="2026-12-31")
         kw = self._fetch_kwargs()
         assert kw["filters"] == [
             'SECURITY_CODE="000001"',
@@ -107,9 +105,9 @@ class TestHoldersMixin:
     def test_earnings_preview_reportdate(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#6 业绩预告旧版：report_date 无时刻时补 00:00:00，已带时刻则原样。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeRowsSource)
-        HoldersSessionMixin.earnings_preview(symbol="600519", report_date="2026-06-30")
+        web_session("sina").earnings_preview(symbol="600519", report_date="2026-06-30")
         assert 'REPORTDATE="2026-06-30 00:00:00"' in self._fetch_kwargs()["filters"]
-        HoldersSessionMixin.earnings_preview(symbol="600519", report_date="2026-06-30 00:00:00")
+        web_session("sina").earnings_preview(symbol="600519", report_date="2026-06-30 00:00:00")
         kw = self._fetch_kwargs()
         assert kw["filters"] == [
             'SECURITY_CODE="600519"',
@@ -128,7 +126,7 @@ class TestSectorMacroMixin:
     def test_industry_index_filters(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#7 行业指数：report_date/board_code 过滤与缺省全行业。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeRowsSource)
-        SectorMacroSessionMixin.industry_index(
+        web_session("sina").industry_index(
             report_date="2026-09-10", board_code="901001", size=5, page=3
         )
         kw = self._fetch_kwargs()
@@ -139,7 +137,7 @@ class TestSectorMacroMixin:
     def test_concept_index_sort_fixed(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#8 概念指数成分：INDEX_CODE 过滤 + 固定升序排序。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeRowsSource)
-        SectorMacroSessionMixin.concept_index(index_code="BK1027")
+        web_session("sina").concept_index(index_code="BK1027")
         kw = self._fetch_kwargs()
         assert kw["filters"] == ['INDEX_CODE="BK1027"']
         assert kw["sort_columns"] == "INDEX_CODE"
@@ -148,13 +146,13 @@ class TestSectorMacroMixin:
     def test_macro_cpi_ppi_gdp_reports(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#9 CPI/PPI/GDP：报表名与排序键各归各位。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeRowsSource)
-        assert SectorMacroSessionMixin.macro_cpi(size=7) == [{"report": "macro_cpi", "ok": True}]
+        assert web_session("sina").macro_cpi(size=7) == [{"report": "macro_cpi", "ok": True}]
         kw = self._fetch_kwargs()
         assert kw["sort_columns"] == "REPORT_DATE" and kw["size"] == 7
-        SectorMacroSessionMixin.macro_ppi()
+        web_session("sina").macro_ppi()
         assert _FakeRowsSource.last_instance is not None
         assert _FakeRowsSource.last_instance.report == "macro_ppi"
-        SectorMacroSessionMixin.macro_gdp(page=4)
+        web_session("sina").macro_gdp(page=4)
         assert self._fetch_kwargs()["page"] == 4
         assert _FakeRowsSource.last_instance is not None
         assert _FakeRowsSource.last_instance.report == "macro_gdp"
@@ -162,7 +160,7 @@ class TestSectorMacroMixin:
     def test_convertible_bonds_passthrough(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#10 可转债列表：sort_columns 透传给后端。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeRowsSource)
-        SectorMacroSessionMixin.convertible_bonds(sort_columns="RATING")
+        web_session("sina").convertible_bonds(sort_columns="RATING")
         kw = self._fetch_kwargs()
         assert kw["sort_columns"] == "RATING"
         assert _FakeRowsSource.last_instance is not None
@@ -196,7 +194,7 @@ class TestEsgChipMixin:
             {"fetch_stock_info": lambda self, s: {"agencies": [{"esg_score": 61.9}], "symbol": s}},
         )
         monkeypatch.setattr("atst.sources.esg.SinaEsgStockInfoSource", src_cls)
-        out = EsgChipSessionMixin.esg_rating("600519")
+        out = web_session("sina").esg_rating("600519")
         assert out == {"agencies": [{"esg_score": 61.9}], "symbol": "600519"}
         assert _FakeEsgSource.last_instance is not None
         assert _FakeEsgSource.last_instance.closed
@@ -209,7 +207,7 @@ class TestEsgChipMixin:
             {"fetch_history": lambda self, s: {"agencies": [{"type": s}]}},
         )
         monkeypatch.setattr("atst.sources.esg.SinaEsgHistorySource", src_cls)
-        assert EsgChipSessionMixin.esg_history("000001") == {"agencies": [{"type": "000001"}]}
+        assert web_session("sina").esg_history("000001") == {"agencies": [{"type": "000001"}]}
         assert _FakeEsgSource.last_instance is not None
         assert _FakeEsgSource.last_instance.closed
 
@@ -223,7 +221,7 @@ class TestEsgChipMixin:
                 return {"rows": 1}
 
         monkeypatch.setattr("atst.sources.esg.SinaEsgMsciSource", _FakeMsci)
-        out = EsgChipSessionMixin.esg_ratings_all(market="CN", rating="AA", sort_column="esg_dt")
+        out = web_session("sina").esg_ratings_all(market="CN", rating="AA", sort_column="esg_dt")
         assert out == {"rows": 1}
         assert captured == {
             "market": "CN",
@@ -242,7 +240,7 @@ class TestEsgChipMixin:
                 return {"rows": 2}
 
         monkeypatch.setattr("atst.sources.esg.SinaEsgHzSource", _FakeHz)
-        out = EsgChipSessionMixin.esg_ratings_all(source="hz", market="cn", rating="AAA")
+        out = web_session("sina").esg_ratings_all(source="hz", market="cn", rating="AAA")
         assert out == {"rows": 2}
         assert captured["grade"] == "AAA"
         assert captured["market"] == "cn"
@@ -259,7 +257,7 @@ class TestEsgChipMixin:
                 return {"symbol": symbol}
 
         monkeypatch.setattr("atst.sources.chip.EastmoneyChipDistributionSource", _FakeChip)
-        assert EsgChipSessionMixin.chip_distribution("sh600519", days=10) == {"symbol": "sh600519"}
+        assert web_session("sina").chip_distribution("sh600519", days=10) == {"symbol": "sh600519"}
         assert captured == {"symbol": "sh600519", "days": 10}
         assert _FakeEsgSource.last_instance is not None
         assert _FakeEsgSource.last_instance.closed
@@ -276,6 +274,6 @@ class TestEsgChipMixin:
                 return [{"symbol": s} for s in symbols]
 
         monkeypatch.setattr("atst.sources.chip.EastmoneyChipDistributionSource", _FakeChip)
-        out = EsgChipSessionMixin.chip_distributions(["600519", "000001"], days=3, max_count=2)
+        out = web_session("sina").chip_distributions(["600519", "000001"], days=3, max_count=2)
         assert out == [{"symbol": "600519"}, {"symbol": "000001"}]
         assert captured == {"symbols": ["600519", "000001"], "days": 3, "max_count": 2}

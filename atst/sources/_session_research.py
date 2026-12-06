@@ -5,7 +5,7 @@
 
 设计纪律（与 :mod:`atst.sources._session_sector_macro` 完全一致）：
 
-* 每个方法都是 ``@staticmethod``，经 :func:`atst.providers` 的显式绑定表
+* 每个方法都是实例方法，经 :func:`atst.providers` 的显式绑定表
   自动登记为能力，天然在 CLI / HTTP / WS / MCP 四面通用分发（不存在漏暴露断链）。
 * 东财 datacenter-web 类统一走 :class:`atst.sources.corporate.EastmoneyDataCenterSource`；
   push2 板块/ETF 行情走 :class:`atst.sources.boards.EastmoneyBoardSource` 与共享 HTTP 池；
@@ -24,7 +24,13 @@ from collections.abc import Sequence
 from typing import Any
 
 from ..diagnostics import WarningCode, record_warning
-from ._session_market import _shared_http
+
+# D1/D2 测试注入缝：生产路径不读，由会话级 _http() 统一取客户端。
+from ._session_market import (
+    _shared_http,  # noqa: F401
+    shared_http,
+)
+from ._session_runtime import SessionRuntime
 
 __all__ = ["ResearchSessionMixin"]
 
@@ -47,7 +53,7 @@ def _eastmoney_rows(
 
     from .corporate import EastmoneyDataCenterSource
 
-    src = EastmoneyDataCenterSource(report=report, client=_shared_http())
+    src = EastmoneyDataCenterSource(report=report, client=shared_http())
     try:
         return src.fetch_rows(
             filters=list(filters),
@@ -78,7 +84,7 @@ def _em_clist_rows(
 
     from .boards import EastmoneyBoardSource
 
-    src = EastmoneyBoardSource(client=_shared_http())
+    src = EastmoneyBoardSource(client=shared_http())
     try:
         src.rate_limiter.acquire(src.source_name)
         payload = src._get_json(  # noqa: SLF001 —— 同包内复用已验证的取数/报错链
@@ -96,14 +102,14 @@ def _pager(rows: list[dict[str, Any]], *, size: int, page: int) -> list[dict[str
     return rows[start : start + max(1, size)]
 
 
-class ResearchSessionMixin:
+class ResearchSessionMixin(SessionRuntime):
     """对标缺口补全（交易日历 / 宏观补全 / ST / 质押 / 互动易 / 新闻联播 /
     估值历史 / 申万行业 / ETF 份额 / 扫雷 / 指数估值 / 期货期权持仓排名）。
     """
 
     # -- G-01 交易日历（内置，离线可用） ---------------------------------- #
-    @staticmethod
     def trade_calendar(
+        self,
         *,
         start: str = "",
         end: str = "",
@@ -166,8 +172,7 @@ class ResearchSessionMixin:
     _EM_TRADE_CALENDAR_REPORT = "RPTA_WEB_TRADE_DATE"
     _EM_TRADE_CALENDAR_MARKET = "069001001"
 
-    @staticmethod
-    def trading_calendar(*, year: int = 0, refresh: bool = False) -> list[dict[str, Any]]:
+    def trading_calendar(self, *, year: int = 0, refresh: bool = False) -> list[dict[str, Any]]:
         """A 股交易日历（在线校准版，带数据来源标记）。
 
         Parameters
@@ -209,7 +214,7 @@ class ResearchSessionMixin:
         #: 手动覆盖优先：一个字节都不联网。
         if freshness != "manual" and (refresh or freshness != "online"):
             try:
-                holidays = ResearchSessionMixin._online_holidays(target_year)
+                holidays = self._online_holidays(target_year)
             except Exception as exc:  # noqa: BLE001 —— 任何上游失败都回落，不中断
                 fallback = True
                 record_warning(
@@ -247,8 +252,7 @@ class ResearchSessionMixin:
             }
         ]
 
-    @staticmethod
-    def _online_holidays(year: int) -> list[str]:
+    def _online_holidays(self, year: int) -> list[str]:
         """从东财交易日历反推某年的休市日（工作日里不是交易日的那些）。
 
         上游只给"哪些天交易"，本库的日历语义是"哪些天休市"，所以这里做一次
@@ -257,9 +261,9 @@ class ResearchSessionMixin:
         from datetime import date, timedelta
 
         rows = _eastmoney_rows(
-            ResearchSessionMixin._EM_TRADE_CALENDAR_REPORT,
+            self._EM_TRADE_CALENDAR_REPORT,
             filters=(
-                f'(MARKETCODE="{ResearchSessionMixin._EM_TRADE_CALENDAR_MARKET}")'
+                f'(MARKETCODE="{self._EM_TRADE_CALENDAR_MARKET}")'
                 f"(DATE>='{year}-01-01')(DATE<='{year}-12-31')",
             ),
             sort_columns="DATE",
@@ -306,8 +310,7 @@ class ResearchSessionMixin:
     # -- G-03 宏观补全（社融 / PMI / LPR / 国债收益率 / 回购定盘） -------- #
     # LPR / 国债收益率为东财 datacenter 已验证报表；社融走商务部数据中心、
     # 回购定盘走外汇交易中心 CSV，均已真机验证（alive）。
-    @staticmethod
-    def macro_social_financing(*, size: int = 50, page: int = 1) -> list[dict[str, Any]]:
+    def macro_social_financing(self, *, size: int = 50, page: int = 1) -> list[dict[str, Any]]:
         """社会融资规模增量（人民银行口径，商务部数据中心月度）。
 
         Returns
@@ -319,7 +322,7 @@ class ResearchSessionMixin:
         from ..errors import WebSourceError
 
         url = "https://data.mofcom.gov.cn/datamofcom/front/gnmy/shrzgmQuery"
-        resp = _shared_http().post(url, body=b"", content_type="application/x-www-form-urlencoded")
+        resp = self._http().post(url, body=b"", content_type="application/x-www-form-urlencoded")
         if not resp.ok:
             raise WebSourceError(f"商务部社融数据请求失败 HTTP {resp.status} (source='mofcom')")
         try:
@@ -346,8 +349,7 @@ class ResearchSessionMixin:
         # mofcom 上游即最新在前（实测 202604 行首），直接分页
         return _pager(rows, size=size, page=page)
 
-    @staticmethod
-    def macro_pmi(*, size: int = 50, page: int = 1) -> list[dict[str, Any]]:
+    def macro_pmi(self, *, size: int = 50, page: int = 1) -> list[dict[str, Any]]:
         """制造业 / 非制造业 PMI（国家统计局口径，东财 ``RPT_ECONOMY_PMI``）。"""
         return _eastmoney_rows(
             "RPT_ECONOMY_PMI",
@@ -357,8 +359,7 @@ class ResearchSessionMixin:
             size=size,
         )
 
-    @staticmethod
-    def macro_lpr(*, size: int = 50, page: int = 1) -> list[dict[str, Any]]:
+    def macro_lpr(self, *, size: int = 50, page: int = 1) -> list[dict[str, Any]]:
         """LPR 贷款市场报价利率（1 年 / 5 年，东财 ``RPTA_WEB_RATE``，已验证）。"""
         return _eastmoney_rows(
             "RPTA_WEB_RATE",
@@ -384,8 +385,9 @@ class ResearchSessionMixin:
         "EMG00159635": "us_gdp_yoy",
     }
 
-    @staticmethod
-    def macro_bond_yield(*, term: str = "", size: int = 50, page: int = 1) -> list[dict[str, Any]]:
+    def macro_bond_yield(
+        self, *, term: str = "", size: int = 50, page: int = 1
+    ) -> list[dict[str, Any]]:
         """中/美国债收益率日频序列（东财 ``RPTA_WEB_TREASURYYIELD``，已验证）。
 
         term:
@@ -407,16 +409,12 @@ class ResearchSessionMixin:
             date = str(r.get("SOLAR_DATE", ""))[:10]
             renamed = {
                 "date": date,
-                **{
-                    ResearchSessionMixin._TREASURY_FIELDS[k]: v
-                    for k, v in r.items()
-                    if k in ResearchSessionMixin._TREASURY_FIELDS
-                },
+                **{self._TREASURY_FIELDS[k]: v for k, v in r.items() if k in self._TREASURY_FIELDS},
             }
             if term_norm:
                 if term_norm not in renamed:
                     raise ValueError(
-                        f"macro_bond_yield term 只接受 {sorted(ResearchSessionMixin._TREASURY_FIELDS.values())}，"
+                        f"macro_bond_yield term 只接受 {sorted(self._TREASURY_FIELDS.values())}，"
                         f"收到 {term!r}"
                     )
                 out.append({"date": date, "term": term_norm, "yield": renamed[term_norm]})
@@ -424,9 +422,8 @@ class ResearchSessionMixin:
                 out.append(renamed)
         return out
 
-    @staticmethod
     def macro_repo_rate(
-        *, kind: str = "frr", size: int = 50, page: int = 1
+        self, *, kind: str = "frr", size: int = 50, page: int = 1
     ) -> list[dict[str, Any]]:
         """回购定盘利率（外汇交易中心 chinamoney CSV，已验证）。
 
@@ -445,7 +442,7 @@ class ResearchSessionMixin:
             "frr-chrt.csv" if kind_norm == "frr" else "fdr-chrt.csv"
         )
         cols = ("FR001", "FR007", "FR014") if kind_norm == "frr" else ("FDR001", "FDR007", "FDR014")
-        resp = _shared_http().get(quote(url, safe=":/?=&"))
+        resp = self._http().get(quote(url, safe=":/?=&"))
         if not resp.ok:
             raise WebSourceError(
                 f"chinamoney 回购定盘利率请求失败 HTTP {resp.status} (source='chinamoney')"
@@ -467,8 +464,7 @@ class ResearchSessionMixin:
         return _pager(rows, size=size, page=page)
 
     # -- G-05 ST / *ST 名单 ------------------------------------------------ #
-    @staticmethod
-    def st_list(*, limit: int = 200, page: int = 1) -> list[dict[str, Any]]:
+    def st_list(self, *, limit: int = 200, page: int = 1) -> list[dict[str, Any]]:
         """ST / *ST 风险警示股名单（东财风险警示板 BK0511 实时成分，已验证）。
 
         Returns
@@ -477,16 +473,15 @@ class ResearchSessionMixin:
         """
         from .boards import EastmoneyBoardSource
 
-        src = EastmoneyBoardSource(client=_shared_http())
+        src = EastmoneyBoardSource(client=shared_http())
         try:
             return src.fetch_members("BK0511", limit=limit, page=page)
         finally:
             src.close()
 
     # -- G-06 股权质押 ------------------------------------------------------ #
-    @staticmethod
     def equity_pledge(
-        *, symbol: str = "", date: str = "", size: int = 50, page: int = 1
+        self, *, symbol: str = "", date: str = "", size: int = 50, page: int = 1
     ) -> list[dict[str, Any]]:
         """股权质押比例明细（中证登口径，东财 ``RPT_CSDC_LIST``，已验证）。
 
@@ -515,9 +510,8 @@ class ResearchSessionMixin:
         )
 
     # -- G-07 互动易 / 上证 e 互动问答 ------------------------------------ #
-    @staticmethod
     def interactive_qa(
-        *, symbol: str = "", keyword: str = "", size: int = 50, page: int = 1
+        self, *, symbol: str = "", keyword: str = "", size: int = 50, page: int = 1
     ) -> list[dict[str, Any]]:
         """互动易 / e 互动问答（上市公司投资者关系，best-effort 端点）。
 
@@ -525,15 +519,16 @@ class ResearchSessionMixin:
         """
         from .cninfo.adapters import CninfoSource
 
-        src = CninfoSource(client=_shared_http())
+        src = self._source(CninfoSource)
         try:
             return src.fetch_interactive_qa(symbol=symbol, keyword=keyword, page=page, size=size)
         finally:
             src.close()
 
     # -- G-04 新闻联播文字稿 ---------------------------------------------- #
-    @staticmethod
-    def news_broadcast(*, date: str = "", size: int = 20, page: int = 1) -> list[dict[str, Any]]:
+    def news_broadcast(
+        self, *, date: str = "", size: int = 20, page: int = 1
+    ) -> list[dict[str, Any]]:
         """央视《新闻联播》文字稿（best-effort 端点）。
 
         date: 日期（``YYYY-MM-DD``）；空串=最新一期。
@@ -543,8 +538,7 @@ class ResearchSessionMixin:
         return fetch_cctv_news_broadcast(date=date, page=page, size=size)
 
     # -- G-08 估值历史日频序列 -------------------------------------------- #
-    @staticmethod
-    def valuation_history(symbol: str, *, count: int = 120) -> list[dict[str, Any]]:
+    def valuation_history(self, symbol: str, *, count: int = 120) -> list[dict[str, Any]]:
         """估值历史序列（东财 ``RPT_VALUEANALYSIS_DET`` 日频原始行，已验证）。
 
         区别于快照式 ``stock_valuation``，本方法返回按交易日降序的多期序列
@@ -569,8 +563,9 @@ class ResearchSessionMixin:
         )
 
     # -- G-09 申万行业 + 行业变迁史 --------------------------------------- #
-    @staticmethod
-    def sw_industry(*, symbol: str = "", size: int = 200, page: int = 1) -> list[dict[str, Any]]:
+    def sw_industry(
+        self, *, symbol: str = "", size: int = 200, page: int = 1
+    ) -> list[dict[str, Any]]:
         """申万一级/二级行业分类（best-effort 端点，东财无公开申万分类报表，待校准）。
 
         symbol: 6 位代码；空串=全市场行业映射。
@@ -590,8 +585,9 @@ class ResearchSessionMixin:
             size=size,
         )
 
-    @staticmethod
-    def sw_industry_history(symbol: str, *, size: int = 100, page: int = 1) -> list[dict[str, Any]]:
+    def sw_industry_history(
+        self, symbol: str, *, size: int = 100, page: int = 1
+    ) -> list[dict[str, Any]]:
         """个股申万行业变迁史（避免前视偏差，best-effort 端点）。"""
         from ..domain.symbol import split_symbol
 
@@ -606,8 +602,9 @@ class ResearchSessionMixin:
         )
 
     # -- G-10 ETF 份额 ----------------------------------------------------- #
-    @staticmethod
-    def etf_shares(*, symbol: str = "", size: int = 200, page: int = 1) -> list[dict[str, Any]]:
+    def etf_shares(
+        self, *, symbol: str = "", size: int = 200, page: int = 1
+    ) -> list[dict[str, Any]]:
         """ETF 场内最新份额（东财 push2 ETF 现货列表 ``f38``，已验证）。
 
         symbol: 6 位代码（客户端过滤）；空串=全市场 ETF。
@@ -663,8 +660,7 @@ class ResearchSessionMixin:
         return _pager(out, size=size, page=page)
 
     # -- G-11 扫雷 / 风险扫描 --------------------------------------------- #
-    @staticmethod
-    def risk_scan(symbol: str, *, size: int = 50, page: int = 1) -> list[dict[str, Any]]:
+    def risk_scan(self, symbol: str, *, size: int = 50, page: int = 1) -> list[dict[str, Any]]:
         """个股风险扫描（已验证报表复合：商誉明细 + 股权质押比例）。
 
         聚合东财 ``RPT_GOODWILL_STOCKDETAILS``（商誉）与 ``RPT_CSDC_LIST``
@@ -708,9 +704,8 @@ class ResearchSessionMixin:
         return items
 
     # -- G-13 指数估值 PE / 股息率 ---------------------------------------- #
-    @staticmethod
     def index_valuation(
-        *, index_code: str = "", size: int = 200, page: int = 1
+        self, *, index_code: str = "", size: int = 200, page: int = 1
     ) -> list[dict[str, Any]]:
         """指数估值（PE / PB / 股息率，中证两种股本口径，best-effort 端点）。
 
@@ -727,9 +722,8 @@ class ResearchSessionMixin:
         )
 
     # -- G-02 期货 / 期权会员持仓排名 ------------------------------------- #
-    @staticmethod
     def futures_position_rank(
-        *, symbol: str = "", date: str = "", size: int = 50, page: int = 1
+        self, *, symbol: str = "", date: str = "", size: int = 50, page: int = 1
     ) -> list[dict[str, Any]]:
         """期货会员持仓排名（交易所官方，best-effort 端点）。
 
@@ -749,9 +743,8 @@ class ResearchSessionMixin:
             size=size,
         )
 
-    @staticmethod
     def options_position_rank(
-        *, symbol: str = "", date: str = "", size: int = 50, page: int = 1
+        self, *, symbol: str = "", date: str = "", size: int = 50, page: int = 1
     ) -> list[dict[str, Any]]:
         """期权会员持仓排名（交易所官方，best-effort 端点）。
 

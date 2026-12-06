@@ -49,9 +49,12 @@ P2-4 域聚合（F4）：全部能力 Mixin 再按 Provider 域聚为 4 个域 M
 
 from __future__ import annotations
 
+import contextlib
+import inspect
 from typing import Any
 
 from ..errors import CompatibilityError
+from . import _session_market
 from ._session_astock import AstockToolkitMixin
 from ._session_baidu import BaiduSessionMixin
 from ._session_boards import BoardSessionMixin
@@ -79,17 +82,39 @@ from ._session_market import (
 from ._session_news import NewsSessionMixin
 from ._session_research import ResearchSessionMixin
 from ._session_sector_macro import SectorMacroSessionMixin
-from .sources import BOC, EASTMONEY, HK, JSL, KLINE, SINA, TENCENT
+from .sources import (
+    BOC,
+    EASTMONEY,
+    HK,
+    JSL,
+    KLINE,
+    KNOWN_SOURCES,
+    LOCAL_SOURCE,
+    SINA,
+    TENCENT,
+)
 
 __all__ = [
     "web_session",
     "WebQuoteSession",
     "SOURCE_ALIASES",
+    "LOCAL_SOURCE",
     "KLINES_PERIOD_ALIASES",
     "INDEX_SYMBOLS",
 ]
 
+#: 测试注入缝的原始函数对象（必须在任何测试 patch 之前捕获）。
+_ORIGINAL_SHARED_HTTP = _session_market._shared_http
+
 #: 用户友好的源别名 → atst 内部源名。
+#:
+#: ``_CANONICAL`` 一节把 :data:`~atst.sources.sources.KNOWN_SOURCES` 的**规范源名**
+#: 原样登记进来：Provider 绑定表的 ``source`` 字段与 ``Provenance.upstream`` 用的
+#: 就是这套名字（``eastmoney`` / ``ths`` / ``cninfo`` / ``wallstreet`` …），内核按
+#: 绑定声明的源构造会话，会话层必须无条件接受自己的全部合法取值。少了这一节，
+#: 一条溯源登记正确（``source="eastmoney"``）的绑定会在建会话时被判成"未知行情源"。
+_CANONICAL: dict[str, str] = {name: name for name in KNOWN_SOURCES}
+
 SOURCE_ALIASES: dict[str, str] = {
     "sina": SINA,
     "tencent": TENCENT,
@@ -102,6 +127,8 @@ SOURCE_ALIASES: dict[str, str] = {
     "boc": BOC,
     "eastmoney": EASTMONEY,
     "em": EASTMONEY,
+    **_CANONICAL,
+    LOCAL_SOURCE: LOCAL_SOURCE,
 }
 
 
@@ -135,17 +162,94 @@ class _SessionBase:
         self.alias = source
         self._kwargs = kwargs
         self._client: Any = None
+        #: 复审 D1/D2：过去每个能力方法各自 ``_shared_http()`` 造源——进程级
+        #: client 关不掉、``timeout`` 也未注入。现在会话自己持有 HTTP client 与
+        #: 本会话创建的所有源实例，预算来自 ``timeout=``，``close()`` 一次释放。
+        self._owned_http: Any = None
+        self._sources: list[Any] = []
+        try:
+            self._timeout = float(kwargs.get("timeout", 5.0) or 5.0)
+        except (TypeError, ValueError):
+            self._timeout = 5.0
+
+    # -- 会话级传输与源工厂（D1/D2 的唯一收口）------------------------------ #
+    @staticmethod
+    def _injected_http() -> Any | None:
+        """测试注入缝：某个域 Mixin 的 ``_shared_http`` 被替换过就采用它。
+
+        生产路径上每个 Mixin 的 ``_shared_http`` 都是 :mod:`_session_market`
+        里那一个原函数，本方法返回 ``None``，于是会话走**自己私有**的 client。
+        保留这个缝是为了不动既有的几十个"罐头响应"测试——它们正是拿这个钩子
+        把假 client 塞进取数链的。判据见
+        ``tests/architecture/test_session_lifecycle.py``。
+        """
+        from importlib import import_module
+
+        for cls in WebQuoteSession.__mro__:
+            module_name = cls.__module__
+            if not module_name.startswith("atst.sources._session"):
+                continue
+            hook = getattr(import_module(module_name), "_shared_http", None)
+            if hook is not None and hook is not _ORIGINAL_SHARED_HTTP:
+                value = hook()
+                if value is not None:
+                    return value
+        return None
+
+    def _http(self) -> Any:
+        """本会话**私有**的 HTTP client（惰性创建，``close()`` 时释放）。"""
+        if self._owned_http is None:
+            injected = self._injected_http()
+            if injected is not None:
+                self._owned_http = injected
+            else:
+                from ._base_http import build_client
+
+                self._owned_http = build_client()
+        return self._owned_http
+
+    def _source(self, factory: Any, **kwargs: Any) -> Any:
+        """经会话创建源：注入私有 client 与预算，并登记生命周期。
+
+        ``timeout`` 只在工厂**真的声明了**该形参时注入——绝不靠 ``**kwargs``
+        盲塞，免得某个不认 ``timeout`` 的适配器被静默改坏。
+        """
+        kwargs.setdefault("client", self._http())
+        try:
+            accepts_timeout = "timeout" in inspect.signature(factory).parameters
+        except (TypeError, ValueError):
+            accepts_timeout = False
+        if accepts_timeout:
+            kwargs.setdefault("timeout", self._timeout)
+        source = factory(**kwargs)
+        self._sources.append(source)
+        return source
 
     # -- 懒加载客户端 ------------------------------------------------------- #
     @property
     def _c(self):
         if self._client is None:
+            if self.source_name == LOCAL_SOURCE:
+                raise CompatibilityError(
+                    f"{LOCAL_SOURCE!r} 是进程内静态表，没有 HTTP 传输层：该会话不提供行情能力",
+                    context={"source": self.source_name},
+                )
             from . import create_source
 
             self._client = create_source(self.source_name, **self._kwargs)
         return self._client
 
     def close(self) -> None:
+        #: 会话创建的源先释放（``try/finally`` 里的 ``src.close()`` 幂等），
+        #: 再关私有 HTTP client，最后关 ``_c`` 那条历史懒加载通路。
+        for source in self._sources:
+            with contextlib.suppress(Exception):
+                source.close()
+        self._sources.clear()
+        if self._owned_http is not None:
+            with contextlib.suppress(Exception):
+                self._owned_http.close()
+            self._owned_http = None
         if self._client is not None:
             self._client.close()
             self._client = None

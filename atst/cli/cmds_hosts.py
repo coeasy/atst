@@ -80,14 +80,15 @@ def _cmd_hosts_scan(args: Any) -> int:
     （extended / mac / goods / f10）的巡检走 ``atst hosts audit --family``，
     所以结论行必须写出族名——否则会被读成"全部主站都测过了"。
     """
-    from ..transport.hosts import RankingStore, resolve_hosts
+    from ..transport.hosts import RankingStore, candidate_pool
     from ..transport.speedtest import speedtest_and_save
 
     ranking_file = str(getattr(args, "ranking_file", "~/.atst/server_ranking.json"))
     # 先取"非排名"的那一半（内置池，或 ATST_HOSTS 覆盖后的名单），再用排名文件补 extras。
-    # 不走 ``resolve_hosts(use_ranking=True, max_hosts=64)``：候选超过 64 台时它会按 score
-    # 截断，而被截掉的恰好是"从没测过、score=1e6 排最后"的那批——它们最需要这次探测。
-    base = resolve_hosts(None, family="quotation", use_ranking=False, max_hosts=64)
+    # 用 ``candidate_pool`` 而不是 ``resolve_hosts(max_hosts=...)``：后者的 64 台上限是
+    # 运行时选择器的安全阀，巡检要的是**全池**——被上限截掉的恰好是 score 最低、
+    # 从没测过的那批（它们最需要这次探测）。
+    base = candidate_pool("quotation")
     entries = list(base)
     if not os.environ.get("ATST_HOSTS"):
         seen = {entry.key for entry in entries}

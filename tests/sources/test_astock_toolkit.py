@@ -18,6 +18,7 @@ from atst.sources.astock_toolkit import (
     EastmoneyValuationSource,
 )
 from atst.sources.base import HttpResponse
+from atst.sources.session import web_session
 
 _J = "https://datacenter-web.eastmoney.com"
 
@@ -251,11 +252,11 @@ class TestFacadeMixin:
         }
         monkeypatch.setattr(mix, "_shared_http", lambda: FakeHttpClient(**bodies))
 
-        assert len(mix.AstockToolkitMixin.dividend_history("600519")) == 1
-        assert len(mix.AstockToolkitMixin.stock_valuation("600519")) == 1
-        assert len(mix.AstockToolkitMixin.holder_changes("300750")) == 1
-        assert len(mix.AstockToolkitMixin.financial_abstract("600519")) == 1
-        assert len(mix.AstockToolkitMixin.announcements(["600519"])) == 1
+        assert len(web_session("sina").dividend_history("600519")) == 1
+        assert len(web_session("sina").stock_valuation("600519")) == 1
+        assert len(web_session("sina").holder_changes("300750")) == 1
+        assert len(web_session("sina").financial_abstract("600519")) == 1
+        assert len(web_session("sina").announcements(["600519"])) == 1
 
 
 class TestValuationHistoryBounds:
@@ -266,7 +267,7 @@ class TestValuationHistoryBounds:
         monkeypatch.setattr(gaps, "_eastmoney_rows", lambda *args, **kwargs: calls.append(kwargs))
         for count in (0, -1, 501, True):
             with pytest.raises(ValueError, match="count"):
-                gaps.ResearchSessionMixin.valuation_history("600519", count=count)
+                web_session("sina").valuation_history("600519", count=count)
         assert calls == []
 
     def test_valid_count_is_forwarded(self, monkeypatch: pytest.MonkeyPatch):
@@ -279,7 +280,7 @@ class TestValuationHistoryBounds:
             return [{"TRADE_DATE": "2026-10-01"}]
 
         monkeypatch.setattr(gaps, "_eastmoney_rows", fake_rows)
-        result = gaps.ResearchSessionMixin.valuation_history("sh600519", count=250)
+        result = web_session("sina").valuation_history("sh600519", count=250)
         assert result == [{"TRADE_DATE": "2026-10-01"}]
         assert calls[0][0] == "RPT_VALUEANALYSIS_DET"
         assert calls[0][1]["size"] == 250

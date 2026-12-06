@@ -454,11 +454,15 @@ class TestP3FacadeIntegration:
     def test_has_earnings_preview(self):
         assert hasattr(WebQuoteSession, "earnings_preview")
 
-    def test_all_p3_methods_are_static(self):
-        """HoldersSessionMixin 所有方法均为 @staticmethod。"""
+    def test_all_p3_methods_are_instance_methods(self):
+        """D1/D2：HoldersSessionMixin 的方法全改为实例方法（会话级预算与生命周期）。"""
+        import inspect
+
         for name in ["northbound_hold", "top_holders", "unlock_stocks", "earnings_preview"]:
             obj = HoldersSessionMixin.__dict__.get(name)
-            assert isinstance(obj, staticmethod), f"{name} 不是 staticmethod: {type(obj)}"
+            assert callable(obj), f"{name} 不可调用: {type(obj)}"
+            assert not isinstance(obj, staticmethod), f"{name} 仍是 staticmethod"
+            assert "self" in inspect.signature(obj).parameters
 
     def test_valid_reports_contains_p3(self):
         """VALID_REPORTS 白名单包含 4 个 P3 报表。"""

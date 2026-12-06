@@ -172,11 +172,17 @@ class RateLimitConfig:
 
 @dataclass
 class WebConfig:
-    """Legacy WebQuoteClient 兼容配置。
+    """Legacy ``WebQuoteClient`` 兼容配置（**单内核不读这一段**）。
 
     ``enabled_sources`` 是显式 legacy Web 客户端（:class:`atst.sources.WebQuoteClient`）
     缺省时按序尝试的源列表，**不是** TDX 失败后的 fallback 顺序。单一内核经
-    ``QueryPlanner`` 直接选择 ``tencent/sina/eastmoney/...`` 的 Provider channel。
+    ``QueryPlanner`` 直接选择 ``tencent/sina/eastmoney/...`` 的 Provider channel，
+    不读本段的任何键——因此 ``timeout`` / ``max_retries`` / ``rate_limit`` 只影响
+    legacy 门面，不要指望它们约束 ``Client`` 请求。
+
+    2026-12 复审 D9：``rate_limit`` 过去被校验但全仓零消费点，看起来像一条生效的
+    限流开关。保留字段是为了 legacy 兼容，语义在此写明；新代码请用各源
+    ``SourceSpec.default_rate``（单内核实际读的那一处）。
     """
 
     enabled_sources: list[str] = field(default_factory=lambda: ["tencent", "sina", "eastmoney"])

@@ -11,7 +11,7 @@ import pytest
 
 from atst.errors import TdxError
 from atst.sources.market_stats import LimitUpLadder, MarketBreadth
-from atst.sources.session import WebQuoteSession
+from atst.sources.session import WebQuoteSession, web_session
 
 pytestmark = pytest.mark.network
 
@@ -37,7 +37,7 @@ def test_limit_up_ladder_live_structure() -> None:
 
 
 def test_market_breadth_live_structure() -> None:
-    mb = _guarded(lambda: WebQuoteSession.market_breadth())
+    mb = _guarded(lambda: web_session("sina").market_breadth())
     assert isinstance(mb, MarketBreadth)
     assert mb.total >= 0 and mb.up >= 0 and mb.down >= 0 and mb.flat >= 0
     d = mb.as_dict()

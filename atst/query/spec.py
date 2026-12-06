@@ -13,9 +13,10 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from dataclasses import fields as dataclass_fields
 from enum import Enum
+from types import MappingProxyType
 from typing import Any, Final
 
 from ..domain.period import normalize_bar_period
@@ -130,6 +131,7 @@ def _require_int(value: Any, name: str) -> int:
 
 
 def _canonical_options(options: Mapping[str, Any] | None) -> str:
+    """wire/日志用的确定性 JSON 串；同时兼任 options 袋的"可序列化"校验口。"""
     try:
         return json.dumps(
             dict(options or {}),
@@ -143,6 +145,18 @@ def _canonical_options(options: Mapping[str, Any] | None) -> str:
             "query options 必须是可 JSON 序列化的确定性值",
             context={"options_type": type(options).__name__},
         ) from exc
+
+
+def _stored_options(options: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    """把 options 袋收成不可变映射，并在这里当场验掉不可序列化的值。
+
+    复审 D11：过去内核存的是 JSON 串，每次读都要 ``json.loads``，凭证（wencai cookie）
+    以明文驻留在解码结果里，且 ``options_json`` 与 ``options`` 两个名字一个存一个读，
+    容易分叉。现在**结构化映射是唯一存储形态**，JSON 只在 wire 边界由
+    :attr:`QuerySpec.options_json` 现算。
+    """
+    _canonical_options(options)  # 只取校验副作用
+    return MappingProxyType(dict(options or {}))
 
 
 def _normalized_date_range(start_date: str, end_date: str, *, cap: str) -> tuple[str, str]:
@@ -241,7 +255,9 @@ class QuerySpec:
     currentness: str = CurrentnessMode.AUTO.value
     deadline_ms: int = 5000
     schema_version: int = 1
-    options_json: str = "{}"
+    #: options 袋的结构化存储形态（只读映射）。wire/日志需要 JSON 时走
+    #: :attr:`options_json`，不再"存字符串、每次读都解析"。
+    options: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
     @classmethod
     def build(
@@ -307,17 +323,17 @@ class QuerySpec:
             currentness=current.value,
             deadline_ms=deadline_ms,
             schema_version=schema_version,
-            options_json=_canonical_options(merged_options),
+            options=_stored_options(merged_options),
         )
 
     @property
-    def options(self) -> dict[str, Any]:
-        # R1：不做进程级解析复用——旧实现把解析结果按 JSON 串驻留进程内存
-        # （含 wencai cookie 类凭证），且浅拷贝与调用方共享嵌套结构；
-        # json.loads 本身足够便宜，按零缓存口径少一个例外。对外返回新 dict，
-        # 调用方照旧可以自由改写。
-        value = json.loads(self.options_json or "{}")
-        return value if isinstance(value, dict) else {}
+    def options_json(self) -> str:
+        """兼容 wire/日志的 JSON 形态，由结构化 :attr:`options` 现算。
+
+        不是第二份真相源：这里只有编码，没有解码；改 ``options`` 立刻反映到这里，
+        不存在"改了字符串忘了改映射"的分叉。
+        """
+        return _canonical_options(self.options)
 
     def normalized(self, *, default_provider: str | None = None) -> QuerySpec:
         # P2-1：planning 侧的 canonical channel 判据与市场路由候选经包内函数级
@@ -452,7 +468,7 @@ class QuerySpec:
             start_date=start_date,
             end_date=end_date,
             currentness=currentness.value,
-            options_json=_canonical_options(self.options),
+            options=_stored_options(self.options),
         )
 
 

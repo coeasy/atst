@@ -24,17 +24,19 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from ._session_market import _shared_http
+# D1/D2 测试注入缝：生产路径不读，由会话级 _http() 统一取客户端。
+from ._session_market import _shared_http  # noqa: F401
+from ._session_runtime import SessionRuntime
 
 __all__ = ["FundamentalSessionMixin"]
 
 
-class FundamentalSessionMixin:
+class FundamentalSessionMixin(SessionRuntime):
     """三大报表 / 治理 / 评级预测。"""
 
     # -- 三大财务报表 ------------------------------------------------------- #
-    @staticmethod
     def balance_sheet(
+        self,
         symbol: str,
         *,
         report_date: str = "",
@@ -71,7 +73,7 @@ class FundamentalSessionMixin:
         """
         from .fin_report import EastmoneyF10ReportSource
 
-        src = EastmoneyF10ReportSource(client=_shared_http())
+        src = self._source(EastmoneyF10ReportSource)
         try:
             return src.fetch_balance_sheet(
                 symbol,
@@ -84,8 +86,8 @@ class FundamentalSessionMixin:
         finally:
             src.close()
 
-    @staticmethod
     def income_sheet(
+        self,
         symbol: str,
         *,
         report_date: str = "",
@@ -109,7 +111,7 @@ class FundamentalSessionMixin:
         """
         from .fin_report import EastmoneyF10ReportSource
 
-        src = EastmoneyF10ReportSource(client=_shared_http())
+        src = self._source(EastmoneyF10ReportSource)
         try:
             return src.fetch_income_sheet(
                 symbol,
@@ -122,8 +124,8 @@ class FundamentalSessionMixin:
         finally:
             src.close()
 
-    @staticmethod
     def cash_flow(
+        self,
         symbol: str,
         *,
         report_date: str = "",
@@ -147,7 +149,7 @@ class FundamentalSessionMixin:
         """
         from .fin_report import EastmoneyF10ReportSource
 
-        src = EastmoneyF10ReportSource(client=_shared_http())
+        src = self._source(EastmoneyF10ReportSource)
         try:
             return src.fetch_cash_flow(
                 symbol,
@@ -160,8 +162,8 @@ class FundamentalSessionMixin:
         finally:
             src.close()
 
-    @staticmethod
     def fin_report(
+        self,
         symbol: str,
         report: str = "balance_sheet",
         *,
@@ -182,7 +184,7 @@ class FundamentalSessionMixin:
         """
         from .fin_report import EastmoneyF10ReportSource
 
-        src = EastmoneyF10ReportSource(client=_shared_http())
+        src = self._source(EastmoneyF10ReportSource)
         try:
             return src.fetch_report(
                 symbol,
@@ -196,8 +198,9 @@ class FundamentalSessionMixin:
             src.close()
 
     # -- 治理 --------------------------------------------------------------- #
-    @staticmethod
-    def executive_holds(symbol: str, *, page: int = 1, size: int = 20) -> list[dict[str, Any]]:
+    def executive_holds(
+        self, symbol: str, *, page: int = 1, size: int = 20
+    ) -> list[dict[str, Any]]:
         """董监高持股变动明细（按变动日期降序）。
 
         排查内部人减持节奏与高位套现——比「十大流通股东」快照更细。
@@ -210,14 +213,15 @@ class FundamentalSessionMixin:
         """
         from .governance import EastmoneyExecutiveHoldSource
 
-        src = EastmoneyExecutiveHoldSource(client=_shared_http())
+        src = self._source(EastmoneyExecutiveHoldSource)
         try:
             return src.fetch_executive_holds(symbol, page=page, size=size)
         finally:
             src.close()
 
-    @staticmethod
-    def shareholder_changes(symbol: str, *, page: int = 1, size: int = 20) -> list[dict[str, Any]]:
+    def shareholder_changes(
+        self, symbol: str, *, page: int = 1, size: int = 20
+    ) -> list[dict[str, Any]]:
         """股东增减持明细（大股东 / 机构股东，按公告日期降序）。
 
         ``change_shares`` 正=增持、负=减持。与 :meth:`holder_changes`
@@ -231,14 +235,13 @@ class FundamentalSessionMixin:
         """
         from .governance import EastmoneyShareholderChangeSource
 
-        src = EastmoneyShareholderChangeSource(client=_shared_http())
+        src = self._source(EastmoneyShareholderChangeSource)
         try:
             return src.fetch_shareholder_changes(symbol, page=page, size=size)
         finally:
             src.close()
 
-    @staticmethod
-    def org_profile(symbol: str) -> dict[str, Any] | None:
+    def org_profile(self, symbol: str) -> dict[str, Any] | None:
         """公司概况快照（法定代表人 / 董事长 / 主营 / 办公地址 / 员工数）。
 
         护城河与治理分析的结构化锚点——这些字段无法从行情或财务表推导。
@@ -254,26 +257,25 @@ class FundamentalSessionMixin:
         """
         from .governance import EastmoneyOrgProfileSource
 
-        src = EastmoneyOrgProfileSource(client=_shared_http())
+        src = self._source(EastmoneyOrgProfileSource)
         try:
             return src.fetch_org_profile(symbol)
         finally:
             src.close()
 
-    @staticmethod
-    def org_profiles(symbols: Sequence[str], *, size: int = 50) -> list[dict[str, Any]]:
+    def org_profiles(self, symbols: Sequence[str], *, size: int = 50) -> list[dict[str, Any]]:
         """公司概况批量（按代码去重，保留服务端返回顺序）。"""
         from .governance import EastmoneyOrgProfileSource
 
-        src = EastmoneyOrgProfileSource(client=_shared_http())
+        src = self._source(EastmoneyOrgProfileSource)
         try:
             return src.fetch_org_profiles(list(symbols), size=size)
         finally:
             src.close()
 
     # -- 卖方一致预期 ------------------------------------------------------- #
-    @staticmethod
     def rating_forecast(
+        self,
         symbol: str = "",
         *,
         page: int = 1,
@@ -303,7 +305,7 @@ class FundamentalSessionMixin:
         """
         from .governance import EastmoneyRatingForecastSource
 
-        src = EastmoneyRatingForecastSource(client=_shared_http())
+        src = self._source(EastmoneyRatingForecastSource)
         try:
             return src.fetch_rating_forecast(
                 symbol, page=page, size=size, sort_columns=sort_columns
@@ -311,8 +313,9 @@ class FundamentalSessionMixin:
         finally:
             src.close()
 
-    @staticmethod
-    def rating_consensus(symbol: str, *, page: int = 1, size: int = 20) -> dict[str, Any] | None:
+    def rating_consensus(
+        self, symbol: str, *, page: int = 1, size: int = 20
+    ) -> dict[str, Any] | None:
         """一致预期聚合快照（EPS 均值 + 目标价区间均值 + 评级分布，本地计算）。
 
         Returns
@@ -323,7 +326,7 @@ class FundamentalSessionMixin:
         """
         from .governance import EastmoneyRatingForecastSource
 
-        src = EastmoneyRatingForecastSource(client=_shared_http())
+        src = self._source(EastmoneyRatingForecastSource)
         try:
             return src.fetch_rating_consensus(symbol, page=page, size=size)
         finally:

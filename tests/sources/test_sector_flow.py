@@ -12,6 +12,7 @@ import json
 import pytest
 
 from atst.sources.fundflow import EastmoneyRankSource
+from atst.sources.session import web_session
 
 pytestmark = pytest.mark.unit
 
@@ -85,9 +86,8 @@ class TestSectorFlowWiring:
             return [{"name": "传媒"}]
 
         monkeypatch.setattr(EastmoneyRankSource, "fetch_rows", fake_fetch_rows)
-        from atst.sources.session import WebQuoteSession
 
-        rows = WebQuoteSession.sector_flow("concept", sort="main_net", limit=5)
+        rows = web_session("sina").sector_flow("concept", sort="main_net", limit=5)
         assert rows == [{"name": "传媒"}]
         assert captured == {"market": "concept", "sort": "main_net", "limit": 5}
 

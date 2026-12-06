@@ -18,6 +18,7 @@ import pytest
 from atst.errors import WebSourceError
 from atst.sources._base_http import HttpResponse
 from atst.sources._session_research import ResearchSessionMixin, _pager
+from atst.sources.session import web_session
 
 pytestmark = pytest.mark.unit
 
@@ -82,7 +83,7 @@ def _inst_kwargs() -> dict[str, Any]:
 class TestTradeCalendar:
     def test_range_mode_weekdays(self) -> None:
         """#1 区间模式：返回交易日列表且全部 trading=True。"""
-        rows = ResearchSessionMixin.trade_calendar(start="2026-01-01", end="2026-01-09")
+        rows = web_session("sina").trade_calendar(start="2026-01-01", end="2026-01-09")
         assert rows
         assert all(r["trading"] is True for r in rows)
         dates = [r["date"] for r in rows]
@@ -93,7 +94,7 @@ class TestTradeCalendar:
 
     def test_summary_mode_per_year(self) -> None:
         """#2 摘要模式：按年份返回休市日摘要与 estimated 标记。"""
-        rows = ResearchSessionMixin.trade_calendar()
+        rows = web_session("sina").trade_calendar()
         years = [r["year"] for r in rows]
         assert years == sorted(years)
         by_year = {r["year"]: r for r in rows}
@@ -104,7 +105,7 @@ class TestTradeCalendar:
     def test_market_guard(self) -> None:
         """#3 非-cn 市场显式报错（干净失败）。"""
         with pytest.raises(ValueError, match="market='cn'"):
-            ResearchSessionMixin.trade_calendar(market="hk")
+            web_session("sina").trade_calendar(market="hk")
 
 
 # --------------------------------------------------------------------------- #
@@ -114,9 +115,9 @@ class TestTradingCalendar:
     def test_year_range_guard(self) -> None:
         """#4 年份越界前置报错。"""
         with pytest.raises(ValueError, match="超出合理范围"):
-            ResearchSessionMixin.trading_calendar(year=1899)
+            web_session("sina").trading_calendar(year=1899)
         with pytest.raises(ValueError, match="超出合理范围"):
-            ResearchSessionMixin.trading_calendar(year=2101)
+            web_session("sina").trading_calendar(year=2101)
 
     def test_online_calibration_success(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#5 在线校准成功：freshness→online、fallback=False（用全新日历隔离全局态）。"""
@@ -128,7 +129,7 @@ class TestTradingCalendar:
             staticmethod(lambda year: ["2026-01-01", "2026-10-01"]),
         )
         monkeypatch.setattr("atst.domain.calendar.get_calendar", TradingCalendar)
-        out = ResearchSessionMixin.trading_calendar(year=2026)
+        out = web_session("sina").trading_calendar(year=2026)
         row = out[0]
         assert row["year"] == 2026
         assert row["freshness"] == "online"
@@ -144,7 +145,7 @@ class TestTradingCalendar:
             raise RuntimeError("upstream down")
 
         monkeypatch.setattr(ResearchSessionMixin, "_online_holidays", staticmethod(_boom))
-        out = ResearchSessionMixin.trading_calendar(year=2026)
+        out = web_session("sina").trading_calendar(year=2026)
         row = out[0]
         assert row["fallback"] is True
         assert row["freshness"] != "online"
@@ -159,12 +160,12 @@ class TestEastmoneyReportMethods:
     def test_macro_pmi_and_lpr(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#7 PMI/LPR：报表名与排序键。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeDcSource)
-        ResearchSessionMixin.macro_pmi(size=9)
+        web_session("sina").macro_pmi(size=9)
         assert _FakeDcSource.last_instance is not None
         assert _FakeDcSource.last_instance.report == "RPT_ECONOMY_PMI"
         kw = _inst_kwargs()
         assert kw["sort_columns"] == "REPORT_DATE" and kw["size"] == 9
-        ResearchSessionMixin.macro_lpr(page=2)
+        web_session("sina").macro_lpr(page=2)
         kw = _inst_kwargs()
         assert _FakeDcSource.last_instance is not None
         assert _FakeDcSource.last_instance.report == "RPTA_WEB_RATE"
@@ -176,7 +177,7 @@ class TestEastmoneyReportMethods:
         _FakeDcSource.canned = [
             {"SOLAR_DATE": "2026-09-30 00:00:00", "EMM00166466": 1.72, "EMG00001310": 4.05}
         ]
-        rows = ResearchSessionMixin.macro_bond_yield()
+        rows = web_session("sina").macro_bond_yield()
         assert rows == [
             {
                 "date": "2026-09-30",
@@ -193,7 +194,7 @@ class TestEastmoneyReportMethods:
         """#9 单期限模式：只返回 {date, term, yield}。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeDcSource)
         _FakeDcSource.canned = [{"SOLAR_DATE": "2026-09-30", "EMM00588704": 1.45}]
-        rows = ResearchSessionMixin.macro_bond_yield(term="CN_2Y")
+        rows = web_session("sina").macro_bond_yield(term="CN_2Y")
         assert rows == [{"date": "2026-09-30", "term": "cn_2y", "yield": 1.45}]
 
     def test_macro_bond_yield_invalid_term(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -201,12 +202,12 @@ class TestEastmoneyReportMethods:
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeDcSource)
         _FakeDcSource.canned = [{"SOLAR_DATE": "2026-09-30"}]
         with pytest.raises(ValueError, match="term"):
-            ResearchSessionMixin.macro_bond_yield(term="cn_99y")
+            web_session("sina").macro_bond_yield(term="cn_99y")
 
     def test_equity_pledge_filters(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#11 股权质押：symbol/date 转过滤条件。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeDcSource)
-        ResearchSessionMixin.equity_pledge(symbol="sh600519", date="2026-09-26")
+        web_session("sina").equity_pledge(symbol="sh600519", date="2026-09-26")
         kw = _inst_kwargs()
         assert kw["filters"] == ['SECURITY_CODE="600519"', 'TRADE_DATE="2026-09-26"']
         assert _FakeDcSource.last_instance is not None
@@ -217,9 +218,9 @@ class TestEastmoneyReportMethods:
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeDcSource)
         for bad in (0, 501, True, "120"):
             with pytest.raises(ValueError, match="count"):
-                ResearchSessionMixin.valuation_history("600519", count=bad)
+                web_session("sina").valuation_history("600519", count=bad)
         _FakeDcSource.canned = []
-        ResearchSessionMixin.valuation_history("sh600519", count=120)
+        web_session("sina").valuation_history("sh600519", count=120)
         kw = _inst_kwargs()
         assert kw["filters"] == ['SECURITY_CODE="600519"']
         assert kw["size"] == 120 and kw["page"] == 1
@@ -227,12 +228,12 @@ class TestEastmoneyReportMethods:
     def test_sw_industry_and_history(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#13 申万分类/变迁史：报表名与过滤。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeDcSource)
-        ResearchSessionMixin.sw_industry(symbol="600519")
+        web_session("sina").sw_industry(symbol="600519")
         kw = _inst_kwargs()
         assert _FakeDcSource.last_instance is not None
         assert _FakeDcSource.last_instance.report == "RPT_SW_INDUSTRY"
         assert kw["filters"] == ['SECURITY_CODE="600519"']
-        ResearchSessionMixin.sw_industry_history("sz000001")
+        web_session("sina").sw_industry_history("sz000001")
         kw = _inst_kwargs()
         assert _FakeDcSource.last_instance is not None
         assert _FakeDcSource.last_instance.report == "RPT_SW_INDUSTRY_HIS"
@@ -242,20 +243,20 @@ class TestEastmoneyReportMethods:
     def test_index_valuation_filter(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#14 指数估值：index_code 过滤，缺省全指数。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeDcSource)
-        ResearchSessionMixin.index_valuation(index_code="000300")
+        web_session("sina").index_valuation(index_code="000300")
         kw = _inst_kwargs()
         assert kw["filters"] == ['INDEX_CODE="000300"']
-        ResearchSessionMixin.index_valuation()
+        web_session("sina").index_valuation()
         kw = _inst_kwargs()
         assert list(kw["filters"]) == []
 
     def test_futures_and_options_rank(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#15 期货/期权持仓排名：INSTRUMENT_ID / OPTION_ID 过滤。"""
         monkeypatch.setattr("atst.sources.corporate.EastmoneyDataCenterSource", _FakeDcSource)
-        ResearchSessionMixin.futures_position_rank(symbol="rb2601", date="2026-09-26")
+        web_session("sina").futures_position_rank(symbol="rb2601", date="2026-09-26")
         kw = _inst_kwargs()
         assert kw["filters"] == ['INSTRUMENT_ID="rb2601"', 'TRADE_DATE="2026-09-26"']
-        ResearchSessionMixin.options_position_rank(symbol="io2601")
+        web_session("sina").options_position_rank(symbol="io2601")
         kw = _inst_kwargs()
         assert kw["filters"] == ['OPTION_ID="io2601"']
 
@@ -328,13 +329,13 @@ class TestEtfShares:
             return pages[len(calls) - 1]
 
         monkeypatch.setattr("atst.sources._session_research._em_clist_rows", fake_clist)
-        rows = ResearchSessionMixin.etf_shares(size=100, page=1)
+        rows = web_session("sina").etf_shares(size=100, page=1)
         assert calls == [1, 2]  # 第一页满页 → 续拉第二页短页终止
         assert len(rows) == 100  # size=100 截断（501 行取前 100）
         assert rows[0]["code"] == "510300"
 
         calls.clear()  # 第二次调用从第 1 页重新计
-        rows = ResearchSessionMixin.etf_shares(symbol="159915")
+        rows = web_session("sina").etf_shares(symbol="159915")
         assert [r["code"] for r in rows] == ["159915"]
         assert rows[0]["shares"] == 55
 
@@ -346,7 +347,7 @@ class TestEtfShares:
 
         monkeypatch.setattr("atst.sources._session_research._em_clist_rows", fake_clist)
         with pytest.raises(ValueError, match="510999"):
-            ResearchSessionMixin.etf_shares(symbol="510999")
+            web_session("sina").etf_shares(symbol="510999")
 
 
 # --------------------------------------------------------------------------- #
@@ -372,7 +373,7 @@ class TestMacroHttpEndpoints:
         ]
         http = _FakeHttp(post_resp=HttpResponse(status=200, body=json.dumps(raw).encode()))
         monkeypatch.setattr("atst.sources._session_research._shared_http", lambda: http)
-        rows = ResearchSessionMixin.macro_social_financing(size=1, page=2)
+        rows = web_session("sina").macro_social_financing(size=1, page=2)
         assert rows == [
             {
                 "month": "202603",
@@ -397,19 +398,19 @@ class TestMacroHttpEndpoints:
             lambda: _FakeHttp(post_resp=HttpResponse(status=500, body=b"boom")),
         )
         with pytest.raises(WebSourceError, match="HTTP 500"):
-            ResearchSessionMixin.macro_social_financing()
+            web_session("sina").macro_social_financing()
         monkeypatch.setattr(
             "atst.sources._session_research._shared_http",
             lambda: _FakeHttp(post_resp=HttpResponse(status=200, body=b"<html/>")),
         )
         with pytest.raises(WebSourceError, match="解析失败"):
-            ResearchSessionMixin.macro_social_financing()
+            web_session("sina").macro_social_financing()
         monkeypatch.setattr(
             "atst.sources._session_research._shared_http",
             lambda: _FakeHttp(post_resp=HttpResponse(status=200, body=b'{"k": 1}')),
         )
         with pytest.raises(WebSourceError, match="结构异常"):
-            ResearchSessionMixin.macro_social_financing()
+            web_session("sina").macro_social_financing()
 
     def _csv_http(self, monkeypatch: pytest.MonkeyPatch, body: bytes) -> None:
         monkeypatch.setattr(
@@ -425,7 +426,7 @@ class TestMacroHttpEndpoints:
             "2026-09-29,1.51,1.64,1.70\r\n"
         )
         self._csv_http(monkeypatch, csv.encode())
-        rows = ResearchSessionMixin.macro_repo_rate(kind="frr")
+        rows = web_session("sina").macro_repo_rate(kind="frr")
         assert rows[0] == {"date": "2026-09-30", "FR001": "1.52", "FR007": "1.65", "FR014": "1.80"}
         assert rows[1]["FR014"] == "1.70"
         assert rows[1]["date"] == "2026-09-29"
@@ -435,21 +436,21 @@ class TestMacroHttpEndpoints:
     def test_repo_rate_fdr_and_errors(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """#22 FDR kind、非法 kind、HTTP 失败、空 CSV → 干净失败。"""
         self._csv_http(monkeypatch, b"date,FDR001,FDR007,FDR014\n2026-09-30,1.50,1.62,1.77\n")
-        rows = ResearchSessionMixin.macro_repo_rate(kind="fdr")
+        rows = web_session("sina").macro_repo_rate(kind="fdr")
         assert rows[0]["FDR001"] == "1.50"
         http = _FakeHttp.last_instance
         assert http is not None and http.calls[0][1].endswith("fdr-chrt.csv")
         with pytest.raises(ValueError, match="frr"):
-            ResearchSessionMixin.macro_repo_rate(kind="xyz")
+            web_session("sina").macro_repo_rate(kind="xyz")
         monkeypatch.setattr(
             "atst.sources._session_research._shared_http",
             lambda: _FakeHttp(get_resp=HttpResponse(status=503, body=b"")),
         )
         with pytest.raises(WebSourceError, match="HTTP 503"):
-            ResearchSessionMixin.macro_repo_rate()
+            web_session("sina").macro_repo_rate()
         self._csv_http(monkeypatch, b"date,FDR001\n")
         with pytest.raises(WebSourceError, match="返回为空"):
-            ResearchSessionMixin.macro_repo_rate()
+            web_session("sina").macro_repo_rate()
 
 
 # --------------------------------------------------------------------------- #
@@ -466,7 +467,7 @@ class TestRoutesAndScan:
                 return [{"code": "000001"}]
 
         monkeypatch.setattr("atst.sources.boards.EastmoneyBoardSource", _FakeBoard)
-        rows = ResearchSessionMixin.st_list(limit=10, page=2)
+        rows = web_session("sina").st_list(limit=10, page=2)
         assert rows == [{"code": "000001"}]
         assert captured == {"code": "BK0511", "limit": 10, "page": 2}
         assert _FakeBoardSource.last_instance is not None
@@ -488,7 +489,7 @@ class TestRoutesAndScan:
                 self.closed = True
 
         monkeypatch.setattr("atst.sources.cninfo.adapters.CninfoSource", _FakeCninfo)
-        rows = ResearchSessionMixin.interactive_qa(symbol="600519", keyword="分红", size=9)
+        rows = web_session("sina").interactive_qa(symbol="600519", keyword="分红", size=9)
         assert rows == [{"question": "q"}]
         assert captured == {"symbol": "600519", "keyword": "分红", "page": 1, "size": 9}
 
@@ -501,7 +502,7 @@ class TestRoutesAndScan:
             return [{"date": "2026-09-26"}]
 
         monkeypatch.setattr("atst.sources.news.fetch_cctv_news_broadcast", fake_fetch)
-        rows = ResearchSessionMixin.news_broadcast(date="2026-09-26", page=2, size=10)
+        rows = web_session("sina").news_broadcast(date="2026-09-26", page=2, size=10)
         assert rows == [{"date": "2026-09-26"}]
         assert captured == {"date": "2026-09-26", "page": 2, "size": 10}
 
@@ -516,7 +517,7 @@ class TestRoutesAndScan:
             raise WebSourceError("pledge upstream down")
 
         monkeypatch.setattr("atst.sources._session_research._eastmoney_rows", fake_rows)
-        rows = ResearchSessionMixin.risk_scan("600519")
+        rows = web_session("sina").risk_scan("600519")
         assert calls == ["RPT_GOODWILL_STOCKDETAILS", "RPT_CSDC_LIST"]
         assert rows == [{"kind": "goodwill", "NOTICE_DATE": "2026-01-01"}]
 
@@ -524,7 +525,7 @@ class TestRoutesAndScan:
             return [{"v": report}]
 
         monkeypatch.setattr("atst.sources._session_research._eastmoney_rows", ok_rows)
-        rows = ResearchSessionMixin.risk_scan("sh600519")
+        rows = web_session("sina").risk_scan("sh600519")
         assert [r["kind"] for r in rows] == ["goodwill", "pledge"]
 
 

@@ -103,14 +103,40 @@ def test_general_docs_report_the_actual_released_state() -> None:
     assert "已发布" in api_index and "不在 PyPI" not in api_index
 
 
+_DATED_HEADING = re.compile(r"^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})", re.MULTILINE)
+
+
+def _release_state() -> tuple[bool, str]:
+    """``(当前版本是否已发布, PyPI 上最新的版本号)``。
+
+    「仓库里的版本号」和「PyPI 上最新的是谁」是两件事，发布窗口里必然错开：本版把
+    `__version__` 翻到 2.3.0 的那一刻，PyPI 还是 2.2.0，直到 tag 触发 CI 上传为止。
+    旧判据把两者钉成同一个值，于是每次发版都要在文档里先写一句当时不成立的话
+    （或者反过来，为了过测试而不敢翻版本号）。
+
+    现在以 CHANGELOG 的标题为唯一判据：`## [X] - 未发布` 说明 X 还没出去，PyPI 最新取
+    最近一个带日期的版本；标题带日期则说明 X 就是线上最新。
+    """
+    changelog = (_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    current = atst.__version__
+    if f"## [{current}] - 未发布" not in changelog:
+        return True, current
+    dated = _DATED_HEADING.findall(changelog)
+    assert dated, "CHANGELOG 里没有任何带日期的已发布版本，无法判断 PyPI 最新"
+    return False, dated[0][0]
+
+
 def test_current_docs_report_the_actual_pypi_version() -> None:
-    """读者入口说"PyPI 最新"时必须跟当前版本，不能停在上一版。
+    """读者入口说"PyPI 最新"时必须跟 PyPI 事实，而不是跟仓库版本号。
 
     v2.2.0 上线后，README / quickstart / api README / FAQ / release-publishing 五份
     当前口径的文档都还写着「最新 2.1.0」。这类句子不会让任何代码测试失败，却会让
-    `pip install atst` 的读者以为自己装错了版本；版本发布后必须随事实翻篇。
+    `pip install atst` 的读者以为自己装错了版本。
+
+    2.3.0 的发布窗口里这条判据翻了一面：仓库已是 2.3.0、PyPI 仍是 2.2.0，于是要求
+    文档写「PyPI 最新 `2.2.0`」**并且**不许把 2.3.0 说成已上线——两头都是事实。
     """
-    latest = re.compile(r"最新(?:版本)?\s*\*{0,2}`" + re.escape(atst.__version__) + r"`\*{0,2}")
+    released, latest = _release_state()
     offenders: list[str] = []
     for relative in (
         "README.md",
@@ -120,10 +146,14 @@ def test_current_docs_report_the_actual_pypi_version() -> None:
         "docs/release-publishing.md",
     ):
         text = (_ROOT / relative).read_text(encoding="utf-8")
-        if not latest.search(text):
-            offenders.append(relative)
+        if not re.search(r"最新(?:版本)?\s*\*{0,2}`" + re.escape(latest) + r"`\*{0,2}", text):
+            offenders.append(f"{relative}: 没有报出 PyPI 最新 {latest}")
+        if not released and re.search(
+            r"最新(?:版本)?\s*\*{0,2}`" + re.escape(atst.__version__) + r"`", text
+        ):
+            offenders.append(f"{relative}: 把未发布的 {atst.__version__} 说成 PyPI 最新")
 
-    assert offenders == [], f"当前文档没有报出 PyPI 最新版本 {atst.__version__}：{offenders}"
+    assert offenders == [], f"当前文档与 PyPI 事实不一致：{offenders}"
 
 
 def test_current_docs_do_not_reintroduce_cross_provider_fallback_as_default() -> None:

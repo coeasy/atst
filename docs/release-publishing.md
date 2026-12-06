@@ -1,10 +1,16 @@
 # PyPI 自动发布配置
 
-更新：2026-11-25
+更新：2026-12-05
 
 ## 当前状态
 
 `.github/workflows/wheels.yml` 已包含 PyPI Trusted Publishing：推送符合规则的 `v*` tag 后，先运行完整发布门禁、构建并验证 wheel/sdist，再创建 GitHub draft release。2026-10-04 已完成 GitHub 仓库侧配置：`pypi` Environment 已创建，只允许匹配 `v*` 的标签部署；仓库 Actions variable `PUBLIC_RELEASE=true` 已启用。环境未设置 required reviewer，以保留 tag 发布后的自动流程。
+
+**待发布**：仓库 `main` 的 `atst/_version.py` 已是 `2.3.0`，CHANGELOG 标题为
+`## [2.3.0] - 未发布`，发布说明 `docs/releases/v2.3.0.md` 已就位。推 `v2.3.0` tag 之前
+PyPI 最新仍是 `2.2.0`——读者入口（README / quickstart / api README / FAQ / 本页）都按
+这个事实写，`tests/compatibility/test_release_history_contract.py` 会同时校验
+「PyPI 最新 = 2.2.0」与「不许把 2.3.0 说成已上线」；tag 发布成功后再把两边一起翻篇。
 
 本次核查 PyPI JSON API（2026-11-25）：[`https://pypi.org/pypi/atst/json`](https://pypi.org/pypi/atst/json) 返回项目 `atst`，最新版本 `2.2.0`（2026-11-25），已发布 `1.4.3` / `1.6.0` / `1.6.1` / `2.0.0`（2026-11-09）/ `2.1.0`（2026-11-22）/ `2.2.0`；`pip install atst` 可直接安装。Trusted Publisher 已是普通 publisher，`v2.0.0` / `v2.1.0` / `v2.2.0` 三次 tag 发布均已由它完成，链路验证完毕。
 

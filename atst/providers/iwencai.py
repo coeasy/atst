@@ -44,6 +44,6 @@ BINDINGS: tuple[CapabilityBinding, ...] = (
         channel="screening",
         backend="web_session",
         method="wencai",
-        source="sina",
+        source="wencai",
     ),
 )

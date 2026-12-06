@@ -14,7 +14,7 @@ from atst.errors import SourceDeprecated, WebSourceError
 from atst.sources.base import HttpResponse, RateLimiter
 from atst.sources.fundflow import EastmoneyStockChangesSource
 from atst.sources.hot_rank import EastmoneyHotRankSource
-from atst.sources.session import WebQuoteSession
+from atst.sources.session import web_session
 from atst.sources.sources import KNOWN_SOURCES
 
 pytestmark = pytest.mark.unit
@@ -145,8 +145,8 @@ class TestStockChanges:
             "atst.sources.fundflow.EastmoneyStockChangesSource.fetch_changes",
             lambda self, types=(), *, page=1, size=50: [{"change_type": 8201}],
         )
-        assert WebQuoteSession.stock_changes((8201,))[0]["change_type"] == 8201
-        assert WebQuoteSession.stock_changes()[0]["change_type"] == 8201
+        assert web_session("sina").stock_changes((8201,))[0]["change_type"] == 8201
+        assert web_session("sina").stock_changes()[0]["change_type"] == 8201
 
     def test_spec_capability(self) -> None:
         assert "stock_changes" in KNOWN_SOURCES["stock_changes"].capabilities
@@ -236,8 +236,8 @@ class TestHotRank:
             "atst.sources.hot_rank.EastmoneyHotRankSource.fetch_hot_rank",
             lambda self, *, page=1, size=100: [{"rank": 1, "symbol": "sh600127"}],
         )
-        assert WebQuoteSession.hot_rank()[0]["rank"] == 1
-        assert WebQuoteSession.hot_rank(size=50)[0]["symbol"] == "sh600127"
+        assert web_session("sina").hot_rank()[0]["rank"] == 1
+        assert web_session("sina").hot_rank(size=50)[0]["symbol"] == "sh600127"
 
     def test_spec_capability(self) -> None:
         assert "hot_rank" in KNOWN_SOURCES["hot_rank"].capabilities
@@ -259,13 +259,13 @@ class TestLiveSmoke:
             pytest.skip(f"源调用异常（沙箱可能拦截）：{exc}")
 
     def test_stock_changes_live(self) -> None:
-        rows = self._guarded(lambda: WebQuoteSession.stock_changes(size=10))
+        rows = self._guarded(lambda: web_session("sina").stock_changes(size=10))
         assert isinstance(rows, list)
         for r in rows:
             assert r["code"] and r["change_name"]
             assert r["change_type"] in EastmoneyStockChangesSource.CHANGE_TYPES
 
     def test_hot_rank_live(self) -> None:
-        rows = self._guarded(lambda: WebQuoteSession.hot_rank(size=20))
+        rows = self._guarded(lambda: web_session("sina").hot_rank(size=20))
         assert rows and rows[0]["rank"] == 1
         assert all(r["symbol"].startswith(("sh", "sz", "bj")) for r in rows)

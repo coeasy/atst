@@ -17,11 +17,9 @@ import pytest
 
 from atst.errors import CompatibilityError, WebSourceError
 from atst.sources._session_market import (
-    KlineSessionMixin,
-    QuoteSessionMixin,
     close_shared_http,
 )
-from atst.sources.session import WebQuoteSession
+from atst.sources.session import WebQuoteSession, web_session
 
 pytestmark = pytest.mark.unit
 
@@ -144,9 +142,9 @@ def test_hk_us_quotes_delegate(monkeypatch: pytest.MonkeyPatch) -> None:
     _install(monkeypatch, "atst.sources.sina.adapters.SinaHkSource", fetch=["hk-sina"])
     _install(monkeypatch, "atst.sources.tencent.adapters.UsSource", fetch=["us"])
 
-    assert QuoteSessionMixin.hk_quotes(["00700"]) == ["hk-tencent"]
-    assert QuoteSessionMixin.hk_quotes("00700", provider="sina") == ["hk-sina"]
-    assert QuoteSessionMixin.us_quotes("AAPL") == ["us"]
+    assert web_session("sina").hk_quotes(["00700"]) == ["hk-tencent"]
+    assert web_session("sina").hk_quotes("00700", provider="sina") == ["hk-sina"]
+    assert web_session("sina").us_quotes("AAPL") == ["us"]
 
     hk_tencent, hk_sina, us = _Fake.instances
     assert hk_tencent.calls == [("fetch", (["00700"],), {})]
@@ -222,10 +220,10 @@ def test_globals_and_market_stat(monkeypatch: pytest.MonkeyPatch) -> None:
     _install(monkeypatch, "atst.sources.global_market.TencentGlobalSource", fetch=["CL"])
     _install(monkeypatch, "atst.sources.global_market.TencentMarketStatSource", fetch=["stat"])
 
-    assert QuoteSessionMixin.globals() == ["CL"]
-    assert QuoteSessionMixin.globals(["CL", "GC"]) == ["CL"]
-    assert QuoteSessionMixin.market_stat(None) == ["stat"]
-    assert QuoteSessionMixin.market_stat(["sh000001"]) == ["stat"]
+    assert web_session("sina").globals() == ["CL"]
+    assert web_session("sina").globals(["CL", "GC"]) == ["CL"]
+    assert web_session("sina").market_stat(None) == ["stat"]
+    assert web_session("sina").market_stat(["sh000001"]) == ["stat"]
 
     global_inst, stat_inst = _Fake.instances[0], _Fake.instances[2]
     assert global_inst.calls[0] == ("fetch", ([],), {})
@@ -250,7 +248,7 @@ def test_normalize_falls_back_to_lower_strip(monkeypatch: pytest.MonkeyPatch) ->
         raise ValueError("bad symbol")
 
     monkeypatch.setattr("atst.sources._session_market.normalize_symbol", boom)
-    assert QuoteSessionMixin._normalize(" Sh600519 ") == "sh600519"
+    assert web_session("sina")._normalize(" Sh600519 ") == "sh600519"
 
 
 # --------------------------------------------------------------------------- #
@@ -259,12 +257,12 @@ def test_normalize_falls_back_to_lower_strip(monkeypatch: pytest.MonkeyPatch) ->
 @pytest.mark.parametrize("period", ["year", "tick", "season"])
 def test_klines_rejects_unknown_period(period: str) -> None:
     with pytest.raises(ValueError, match="未知 K 线周期"):
-        KlineSessionMixin().klines("600519", period=period)
+        WebQuoteSession().klines("600519", period=period)
 
 
 def test_klines_day_path(monkeypatch: pytest.MonkeyPatch, _shared: Any) -> None:
     _install(monkeypatch, "atst.sources.tencent.adapters.KlineSource", fetch_bars=["bar"])
-    out = KlineSessionMixin().klines("600519", period="d", count=10, adjust="hfq")
+    out = WebQuoteSession().klines("600519", period="d", count=10, adjust="hfq")
     assert out == ["bar"]
     inst = _Fake.instances[0]
     assert inst.client is _shared
@@ -307,7 +305,7 @@ def _patch_capability(
 
 def test_klines_minute_routing_passes_adjust(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _patch_capability(monkeypatch, _MinuteWithAdjust)
-    out = KlineSessionMixin().klines("hk00700", period="5m", count=60)
+    out = WebQuoteSession().klines("hk00700", period="5m", count=60)
     assert out == [{"symbol": "hk00700"}]
     assert calls == [("minute_klines", None, "hk00700")]
     inst = _Fake.instances[0]
@@ -321,7 +319,7 @@ def test_klines_minute_routing_omits_adjust_when_unsupported(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_capability(monkeypatch, _MinuteNoAdjust)
-    KlineSessionMixin().klines("600519", period="m1", count=5)
+    WebQuoteSession().klines("600519", period="m1", count=5)
     inst = _Fake.instances[0]
     assert inst.calls == [("fetch_bars", ("600519",), {"period": "1min", "count": 5})]
     assert "adjust" not in inst.calls[0][2]
@@ -334,7 +332,7 @@ def test_klines_upstream_error_closes(monkeypatch: pytest.MonkeyPatch) -> None:
         fetch_bars=WebSourceError("kline upstream down", context={"source": "tencent"}),
     )
     with pytest.raises(WebSourceError, match="upstream down"):
-        KlineSessionMixin().klines("600519")
+        WebQuoteSession().klines("600519")
     assert _Fake.instances[0].closed is True
 
 
@@ -346,9 +344,9 @@ def test_minute_ticks_intraday_delegate(monkeypatch: pytest.MonkeyPatch) -> None
     _install(monkeypatch, "atst.sources.ticks.TencentTickSource", fetch_ticks=["t"])
     _install(monkeypatch, "atst.sources.ticks.EastmoneyTrendsSource", fetch_minutes=["i"])
 
-    assert KlineSessionMixin().minute("600519") == ["m"]
-    assert KlineSessionMixin.ticks("600519", max_pages=2) == ["t"]
-    assert KlineSessionMixin.intraday("600519") == ["i"]
+    assert WebQuoteSession().minute("600519") == ["m"]
+    assert web_session("sina").ticks("600519", max_pages=2) == ["t"]
+    assert web_session("sina").intraday("600519") == ["i"]
 
     minute, tick, trend = _Fake.instances
     assert minute.calls == [("fetch_minute", ("600519",), {})]
@@ -381,7 +379,7 @@ def test_history_provider_routing(
     monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any], provider: str
 ) -> None:
     calls = _patch_capability(monkeypatch, _HistoryFake)
-    out = KlineSessionMixin.history("600519", period="d", count=9, **kwargs)
+    out = web_session("sina").history("600519", period="d", count=9, **kwargs)
     assert out == [{"symbol": "600519"}]
     assert calls == [("history", provider, None)]
     inst = _Fake.instances[0]
@@ -397,7 +395,7 @@ def test_history_explicit_sina_rejects_adjust(monkeypatch: pytest.MonkeyPatch) -
 
     calls = _patch_capability(monkeypatch, _HistoryFake)
     with pytest.raises(ValidationError, match="sina.*不支持复权"):
-        KlineSessionMixin.history("600519", period="d", adjust="qfq", source="sina")
+        web_session("sina").history("600519", period="d", adjust="qfq", source="sina")
     assert calls == []
 
 
@@ -407,5 +405,5 @@ def test_history_unknown_source_rejected(monkeypatch: pytest.MonkeyPatch) -> Non
 
     calls = _patch_capability(monkeypatch, _HistoryFake)
     with pytest.raises(ValidationError, match="无 source"):
-        KlineSessionMixin.history("600519", period="d", adjust="", source="tencent")
+        web_session("sina").history("600519", period="d", adjust="", source="tencent")
     assert calls == []

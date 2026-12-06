@@ -63,6 +63,10 @@ jobs:
           mkdir -p reports
           python -m pytest tests/live/test_tdx_core_chain.py tests/live/test_service_faces_live.py \
             -v --tb=short -m "network" --junitxml=reports/release-live-core.xml
+      - name: Provenance truth (declared source vs observed host)
+        run: |
+          python -m pytest tests/sources/test_provenance_truthfulness.py \
+            -v --tb=short --junitxml=reports/release-provenance.xml
       - name: Interface matrix (strict-alive)
         run: |
           python scripts/verify_interfaces.py --mode core --strict-alive \
@@ -74,6 +78,7 @@ jobs:
           name: release-live-core-${{ github.run_number }}
           path: |
             reports/release-live-core.xml
+            reports/release-provenance.xml
             reports/release_interface_matrix.json
           if-no-files-found: warn
           retention-days: 30

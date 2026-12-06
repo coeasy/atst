@@ -57,8 +57,9 @@ TOOLS: list[ToolSpec] = [
             "List all migrated capability names and their Providers/channels through the "
             "canonical Client runtime. Same data as CLI `capabilities`, HTTP `/v13/capabilities` "
             "and WS `runtime.capabilities`; call this before `query_capability` to discover names. "
-            "Streaming (subscribe/unsubscribe/list plus server-pushed frames) is WebSocket-only: "
-            "this MCP surface has no stream entry point (P2-6/L3)."
+            "Pass `capability` to get that capability's parameter contract (JSON Schema) instead "
+            "of the name list. Streaming (subscribe/unsubscribe/list plus server-pushed frames) is "
+            "WebSocket-only: this MCP surface has no stream entry point (P2-6/L3)."
         ),
         inputSchema={
             "type": "object",
@@ -66,7 +67,10 @@ TOOLS: list[ToolSpec] = [
             "properties": {
                 "query": _str_prop(
                     "Optional case-insensitive substring filter over capability names."
-                )
+                ),
+                "capability": _str_prop(
+                    "Optional capability name; when set, return its parameter schema."
+                ),
             },
         },
         handler=_h_capabilities,

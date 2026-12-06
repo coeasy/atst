@@ -499,8 +499,15 @@ class TestW6MinuteGuard:
 # W7：longhu @staticmethod
 # --------------------------------------------------------------------------- #
 class TestW7LonghuStatic:
-    def test_longhu_is_staticmethod(self):
-        assert isinstance(inspect.getattr_static(WebQuoteSession, "longhu"), staticmethod)
+    def test_longhu_is_an_instance_method_after_d1_d2(self):
+        """D1/D2：能力方法改为实例方法，经 ``self._source()`` 注入预算与生命周期。
+
+        W7 的原始缺陷（实例调用把 self 绑进 date）仍由下一条用例守住；
+        这里只钉住"不再是 staticmethod"这个新的结构事实。
+        """
+        method = inspect.getattr_static(WebQuoteSession, "longhu")
+        assert not isinstance(method, staticmethod)
+        assert inspect.signature(method).parameters.get("self") is not None
 
     def test_longhu_instance_call_binds_args_correctly(self, monkeypatch):
         """实例调用时 session 不再被绑进 date 参数（W7 原始缺陷）。"""

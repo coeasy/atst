@@ -160,7 +160,12 @@ BINDINGS: tuple[CapabilityBinding, ...] = (
         channel="fund_flow",
         backend="web_session",
         method="fund_flow",
-        source="sina",
+        #: 复审 A1/D3：``sina`` 名下这条能力实测走东财 ``push2.eastmoney.com``
+        #: （``WebQuoteSession.fund_flow`` 的实现在 ``_session_info``，用的是东财
+        #: 资金流适配器）。provider 是路由事实（用户点名 sina），``source`` 才是
+        #: 量纲/口径事实——两者不是一回事，登记成 sina 会让 ``Provenance.upstream``
+        #: 说谎，也会让东财的量纲被按新浪口径解释。
+        source="eastmoney",
     ),
     CapabilityBinding(
         capability="industry_board",

@@ -68,6 +68,25 @@ def cmd_capabilities(args: Any) -> int:
     return 0
 
 
+def cmd_schema(args: Any) -> int:
+    """打印一项能力的参数契约（JSON Schema）。
+
+    这是「通用 query 面没有形状」的补丁：``atst query`` 能执行 217 项能力，但调用方
+    过去只能猜 ``--kwargs``。契约由 :mod:`atst.providers.schema` 从实现签名现读，
+    不落第二份手写表。
+    """
+    from ..providers.schema import capability_schema
+
+    _print(
+        capability_schema(
+            args.capability,
+            provider=getattr(args, "provider", None),
+            channel=getattr(args, "channel", None),
+        )
+    )
+    return 0
+
+
 def cmd_query(args: Any) -> int:
     try:
         call_args = json.loads(args.args_json)

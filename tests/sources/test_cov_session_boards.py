@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from atst.errors import WebSourceError
-from atst.sources._session_boards import BoardSessionMixin
+from atst.sources.session import web_session
 
 pytestmark = pytest.mark.unit
 
@@ -76,8 +76,8 @@ def test_industry_boards_and_board_list(monkeypatch: pytest.MonkeyPatch, _shared
     _install(monkeypatch, "SinaIndustryBoardSource", fetch_boards=[{"code": "new_dzxx"}])
     _install(monkeypatch, "SinaBoardListSource", fetch_boards=[{"code": "gn_hwqc"}])
 
-    assert BoardSessionMixin.industry_boards() == [{"code": "new_dzxx"}]
-    assert BoardSessionMixin.board_list("region") == [{"code": "gn_hwqc"}]
+    assert web_session("sina").industry_boards() == [{"code": "new_dzxx"}]
+    assert web_session("sina").board_list("region") == [{"code": "gn_hwqc"}]
 
     first, second = _Fake.instances
     assert first.client is _shared
@@ -88,7 +88,7 @@ def test_industry_boards_and_board_list(monkeypatch: pytest.MonkeyPatch, _shared
 
 def test_board_members_forwards_paging(monkeypatch: pytest.MonkeyPatch) -> None:
     _install(monkeypatch, "SinaBoardMemberSource", fetch_members=[{"code": "600519"}])
-    out = BoardSessionMixin.board_members("gn_hwqc", page_size=50, max_pages=2)
+    out = web_session("sina").board_members("gn_hwqc", page_size=50, max_pages=2)
     assert out == [{"code": "600519"}]
     inst = _Fake.instances[0]
     assert inst.calls == [("fetch_members", ("gn_hwqc",), {"page_size": 50, "max_pages": 2})]
@@ -99,8 +99,8 @@ def test_tencent_and_eastmoney_board_rank(monkeypatch: pytest.MonkeyPatch) -> No
     _install(monkeypatch, "TencentBoardRankSource", fetch_boards=[{"code": "bank"}])
     _install(monkeypatch, "EastmoneyBoardSource", fetch_boards=[{"code": "BK0475"}])
 
-    assert BoardSessionMixin.board_rank("concept", limit=5, page=2) == [{"code": "bank"}]
-    assert BoardSessionMixin.em_boards("industry", limit=10, page=3) == [{"code": "BK0475"}]
+    assert web_session("sina").board_rank("concept", limit=5, page=2) == [{"code": "bank"}]
+    assert web_session("sina").em_boards("industry", limit=10, page=3) == [{"code": "BK0475"}]
 
     tencent, eastmoney = _Fake.instances
     assert tencent.calls == [("fetch_boards", ("concept",), {"limit": 5, "page": 2})]
@@ -115,8 +115,8 @@ def test_eastmoney_members_and_stock_boards(monkeypatch: pytest.MonkeyPatch) -> 
         fetch_members=[{"code": "600519"}],
         fetch_stock_boards=[{"code": "BK0896"}],
     )
-    assert BoardSessionMixin.em_board_members("BK0475", limit=20, page=2) == [{"code": "600519"}]
-    assert BoardSessionMixin.stock_boards("sh600519") == [{"code": "BK0896"}]
+    assert web_session("sina").em_board_members("BK0475", limit=20, page=2) == [{"code": "600519"}]
+    assert web_session("sina").stock_boards("sh600519") == [{"code": "BK0896"}]
 
     first, second = _Fake.instances
     assert first.calls == [("fetch_members", ("BK0475",), {"limit": 20, "page": 2})]
@@ -127,8 +127,8 @@ def test_eastmoney_members_and_stock_boards(monkeypatch: pytest.MonkeyPatch) -> 
 def test_empty_payload_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
     _install(monkeypatch, "SinaBoardMemberSource", fetch_members=[])
     _install(monkeypatch, "EastmoneyBoardSource", fetch_members=[])
-    assert BoardSessionMixin.board_members("empty") == []
-    assert BoardSessionMixin.em_board_members("BK0000") == []
+    assert web_session("sina").board_members("empty") == []
+    assert web_session("sina").em_board_members("BK0000") == []
 
 
 def test_upstream_error_propagates_and_closes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -138,7 +138,7 @@ def test_upstream_error_propagates_and_closes(monkeypatch: pytest.MonkeyPatch) -
         fetch_members=WebSourceError("board upstream down", context={"source": "sina"}),
     )
     with pytest.raises(WebSourceError, match="upstream down") as caught:
-        BoardSessionMixin.board_members("gn_hwqc")
+        web_session("sina").board_members("gn_hwqc")
     assert caught.value.code == "E7000"
     assert _Fake.instances[0].closed is True
 
@@ -174,7 +174,7 @@ def dc(monkeypatch: pytest.MonkeyPatch) -> type[_FakeDc]:
 
 
 def test_board_attribution_symbol_filter_and_paging(dc: type[_FakeDc]) -> None:
-    rows = BoardSessionMixin.board_attribution(
+    rows = web_session("sina").board_attribution(
         "sh600519", page=2, size=50, all_pages=True, max_pages=3
     )
     assert rows == [{"BOARD_NAME": "白酒"}]
@@ -195,24 +195,24 @@ def test_board_attribution_symbol_filter_and_paging(dc: type[_FakeDc]) -> None:
 
 def test_board_attribution_index_guard_skips_request(dc: type[_FakeDc]) -> None:
     """指数不在 F10 覆盖范围：直接空集，且一次请求都不发。"""
-    assert BoardSessionMixin.board_attribution("sh000001") == []
+    assert web_session("sina").board_attribution("sh000001") == []
     assert dc.instances == []
 
 
 def test_board_attribution_board_code_shapes(dc: type[_FakeDc]) -> None:
-    BoardSessionMixin.board_attribution(board_code="bk0896")
+    web_session("sina").board_attribution(board_code="bk0896")
     assert dc.instances[-1].fetch_kwargs["filters"] == ['NEW_BOARD_CODE="BK0896"']
 
-    BoardSessionMixin.board_attribution(board_code=" 896 ")
+    web_session("sina").board_attribution(board_code=" 896 ")
     assert dc.instances[-1].fetch_kwargs["filters"] == ['BOARD_CODE="896"']
 
 
 def test_board_attribution_board_name_and_precedence(dc: type[_FakeDc]) -> None:
-    BoardSessionMixin.board_attribution(board_name=" 白酒 ")
+    web_session("sina").board_attribution(board_name=" 白酒 ")
     assert dc.instances[-1].fetch_kwargs["filters"] == ['BOARD_NAME="白酒"']
 
     # 三个维度同时给出时只保留 symbol 一道过滤
-    BoardSessionMixin.board_attribution("600519", board_code="BK0896", board_name="白酒")
+    web_session("sina").board_attribution("600519", board_code="BK0896", board_name="白酒")
     assert dc.instances[-1].fetch_kwargs["filters"] == ['SECURITY_CODE="600519"']
 
 
@@ -221,6 +221,6 @@ def test_board_attribution_empty_report_is_not_an_error(
 ) -> None:
     """稀疏报表查不到是正常空集（allow_empty=True 已下发）。"""
     monkeypatch.setattr(dc, "rows", [])
-    assert BoardSessionMixin.board_attribution(board_name="不存在") == []
+    assert web_session("sina").board_attribution(board_name="不存在") == []
     assert dc.instances[-1].fetch_kwargs["allow_empty"] is True
     assert dc.instances[-1].closed is True

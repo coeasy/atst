@@ -73,6 +73,9 @@ class Probe:
     non_empty: bool = True
     #: 只跑哪一层（``all`` = 默认全量）
     group: str = "all"
+    #: 只有这条为真时，argparse 的 exit 2 才算「正确拒绝」；普通探针拿到 exit 2
+    #: 是**假绿**——2026-12-05 发现 ``query:bars`` 用错 flag 却被判 OK 就是这么来的。
+    expect_parse_error: bool = False
 
 
 @dataclass
@@ -118,7 +121,12 @@ PROBES: tuple[Probe, ...] = (
         group="argparse",
     ),
     Probe(
-        "parse-error:missing-required", ["bars"], shape="text", non_empty=False, group="argparse"
+        "parse-error:missing-required",
+        ["bars"],
+        shape="text",
+        non_empty=False,
+        group="argparse",
+        expect_parse_error=True,
     ),
     # ---- 本地：不碰网络 ----
     Probe("version", ["version"], shape="text", non_empty=True),
@@ -148,7 +156,7 @@ PROBES: tuple[Probe, ...] = (
             "bars",
             "--provider",
             "tdx",
-            "--kwargs_json",
+            "--kwargs",
             '{"symbol": "sh600519", "count": 3}',
         ],
     ),
@@ -362,7 +370,7 @@ def _run(probe: Probe, timeout: int) -> Result:
     result = Result(probe.id, probe.argv, "BROKEN", proc.returncode, ms, "")
 
     # argparse 面明确拒绝入参（缺必填 / 错参数名）：这是它该有的行为
-    if proc.returncode == 2 and _is_argv_error(err):
+    if probe.expect_parse_error and proc.returncode == 2 and _is_argv_error(err):
         result.status = "OK"
         result.detail = "argparse 正确拒绝非法入参"
         return result
@@ -621,7 +629,10 @@ def main(argv: list[str] | None = None) -> int:
         #: 发布门禁用（阶段 6）：诊断跑可以把 NETWORK/OFFLINE 当作"环境/账本状态"放过，
         #: 但一次**发布**不能用"上游今天不回话"或"这条能力其实早就不可用"来换绿。
         #: ``EMPTY`` 同样算不通过——它只能说明"接口通了"，不能说明"数据还在"。
-        not_green = [r for r in results if r.status != "OK"]
+        # 账本已登记 offline 的命令（如 security-list）报 CommandOffline 是**预期**：
+        # 诊断模式仍跑它并在矩阵里标 OFFLINE，但发布门禁不能拿"如实下线的能力"
+        # 当发布失败，否则 release-live-core 永远红。
+        not_green = [r for r in results if r.status != "OK" and r.probe_id not in OFFLINE_IDS]
         if not_green:
             print(
                 f"\n[strict-alive] {len(not_green)}/{len(results)} 条探针未拿到数据："

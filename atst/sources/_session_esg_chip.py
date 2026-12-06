@@ -21,17 +21,18 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from ._session_market import _shared_http
+# D1/D2 测试注入缝：生产路径不读，由会话级 _http() 统一取客户端。
+from ._session_market import _shared_http  # noqa: F401
+from ._session_runtime import SessionRuntime
 
 __all__ = ["EsgChipSessionMixin"]
 
 
-class EsgChipSessionMixin:
+class EsgChipSessionMixin(SessionRuntime):
     """ESG 评级 / 筹码分布（P1 扩展）。"""
 
     # -- ESG 评级 ----------------------------------------------------------- #
-    @staticmethod
-    def esg_rating(symbol: str) -> dict[str, Any] | None:
+    def esg_rating(self, symbol: str) -> dict[str, Any] | None:
         """个股 ESG 评级详情（新浪 13 家机构聚合）。
 
         Returns
@@ -41,14 +42,13 @@ class EsgChipSessionMixin:
         """
         from .esg import SinaEsgStockInfoSource
 
-        src = SinaEsgStockInfoSource(client=_shared_http())
+        src = self._source(SinaEsgStockInfoSource)
         try:
             return src.fetch_stock_info(symbol)
         finally:
             src.close()
 
-    @staticmethod
-    def esg_history(symbol: str) -> dict[str, Any] | None:
+    def esg_history(self, symbol: str) -> dict[str, Any] | None:
         """个股 ESG 评级历史（季度变动，按机构分组）。
 
         Returns
@@ -58,14 +58,14 @@ class EsgChipSessionMixin:
         """
         from .esg import SinaEsgHistorySource
 
-        src = SinaEsgHistorySource(client=_shared_http())
+        src = self._source(SinaEsgHistorySource)
         try:
             return src.fetch_history(symbol)
         finally:
             src.close()
 
-    @staticmethod
     def esg_ratings_all(
+        self,
         source: str = "msci",
         *,
         market: str = "",
@@ -87,7 +87,7 @@ class EsgChipSessionMixin:
         if source == "hz":
             from .esg import SinaEsgHzSource
 
-            hz_source = SinaEsgHzSource(client=_shared_http())
+            hz_source = self._source(SinaEsgHzSource)
             try:
                 return hz_source.fetch_ratings(
                     market=market,
@@ -100,7 +100,7 @@ class EsgChipSessionMixin:
         else:
             from .esg import SinaEsgMsciSource
 
-            msci_source = SinaEsgMsciSource(client=_shared_http())
+            msci_source = self._source(SinaEsgMsciSource)
             try:
                 return msci_source.fetch_ratings(
                     market=market,
@@ -112,8 +112,7 @@ class EsgChipSessionMixin:
                 msci_source.close()
 
     # -- 筹码分布 ----------------------------------------------------------- #
-    @staticmethod
-    def chip_distribution(symbol: str, *, days: int = 5) -> dict[str, Any] | None:
+    def chip_distribution(self, symbol: str, *, days: int = 5) -> dict[str, Any] | None:
         """个股筹码分布分析（资金流驱动，收集/发散判定）。
 
         Parameters
@@ -131,20 +130,19 @@ class EsgChipSessionMixin:
         """
         from .chip import EastmoneyChipDistributionSource
 
-        src = EastmoneyChipDistributionSource(client=_shared_http())
+        src = self._source(EastmoneyChipDistributionSource)
         try:
             return src.fetch_chip_distribution(symbol, days=days)
         finally:
             src.close()
 
-    @staticmethod
     def chip_distributions(
-        symbols: Sequence[str], *, days: int = 5, max_count: int = 20
+        self, symbols: Sequence[str], *, days: int = 5, max_count: int = 20
     ) -> list[dict[str, Any]]:
         """批量筹码分布分析（按 accumulation_ratio 降序排列）。"""
         from .chip import EastmoneyChipDistributionSource
 
-        src = EastmoneyChipDistributionSource(client=_shared_http())
+        src = self._source(EastmoneyChipDistributionSource)
         try:
             return src.fetch_chip_distributions(symbols, days=days, max_count=max_count)
         finally:

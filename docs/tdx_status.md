@@ -1,8 +1,10 @@
-# TDX 全接口连通性矩阵（2026-09-06 实测）
+# TDX 全接口连通性矩阵（2026-09-06 首测，2026-12-05 复核）
 
 > 对全部 TDX 协议族 / 命令 / 主站池的**真实环境**逐项实测结果。
-> 实测方式：真实网络直连公开主站取数（非 mock）；日期 2026-09-06（周日，
-> 非交易时段——实时类返回最近交易日快照属正常）。
+> 实测方式：真实网络直连公开主站取数（非 mock）；命令级结论首测于 2026-09-06（周日，
+> 非交易时段——实时类返回最近交易日快照属正常），2026-12-05 用
+> `scripts/verify_interfaces.py --mode core --strict-alive` 对 7709 核心链路做了复核，
+> 结论未变；同日重跑了主机池巡检，存活端点由 13 台升到 64 台（见 §二）。
 > 结论先行：**7709 标准行情族核心命令全部打通**；扩展市场（7727）/MAC/F10
 > 内容分发为**环境级失效**（主机/命令停答），库内已有明确报错与替代路径。
 >
@@ -16,8 +18,10 @@
 > **本表的"实测"列与代码同源**：命令号、`status`、`tier`、`verified` 取自
 > `atst/protocol/commands.py` 的账本，发包前拦截取自 `atst/client/core.py` 的
 > `_OFFLINE_FALLBACK_OK` / `_UNVERIFIED_STRUCTURED_BLOCK`。判据是
-> `tests/architecture/test_tdx_status_matrix.py`：写一个账本里没有的命令号、给一条
-> offline/拦截命令标 ✅、或漏登记一条 offline/`degraded` 的 quotation 命令，都当场红。
+> `tests/architecture/test_tdx_status_matrix.py`：表里写一个账本没有的命令号、把
+> offline 命令标 ✅、把 online 且 verified 的命令标 ⚠️/⛔、或漏登记一条新停答的
+> quotation 命令，都当场红（"发不出去但没有结构化入口"的少数几条读 ⚠️ 而非 ⛔，
+> 豁免在判据里逐条登记理由，名单不许长毛）。
 > 三档含义——**✅**：账本 `online` 且 `verified=True`（真机 golden 锁过），结构化 API 给数；
 > **⚠️**：账本上这条命令给不出可采信的内容（offline，或 `verified=False` 布局未锁定）；
 > **⛔**：这条接口在 atst 的结构化入口上一次都发不出去（账本 offline 且 fail-fast，或被
@@ -27,7 +31,7 @@
 |---|---|---|---|
 | quotes 实时行情 | 0x0530 | ✅ | sh600519 真实价格。`datetime`/`bid`/`ask` 三格恒空，见 §一之二 |
 | bars 日/分钟 K 线 | 0x052D | ✅ | day/5min 均正常，分页正常 |
-| security_count 证券总数 | 0x044E | ✅ | 27904 |
+| security_count 证券总数 | 0x044E | ✅ | 24896（2026-12-05 复核；2026-09-06 首测为 27904——该值随主站版本浮动，判据只要求为正且量级正确） |
 | snapshot 快照合成 | 组合面 | ✅ | **不是一条命令**：`quotes` + 当日 `bars(count=1)` 合成的字典。它不含盘口深度（§一之二） |
 | finance_info 财务 | 0x0010 | ⚠️ | **请求体顺序 bug 已修**（2026-10-21）：旧实现发 `<6s code><H market>`（代码在前），服务端按 `market@2 / code@3:9` 解读后记录头整体错位——`market` 读到 ASCII `'0'`(48)、`code` 只剩半个，且前 2 字节（两个 ASCII `'0'`，即十进制 12336）被当成「请求条数」，服务器于是回 100 条缓冲残留（旧「四份样本 14302 字节」正来源于此）。现发 9 字节 `<H 1><B market><6s code>`，深/沪 8 只标的重放：响应头与请求逐一相符、143B 记录干净解出、流通股本/总股本/上市日期与公开财务数据吻合。字段序已按 pytdx `GetFinanceInfo` / injoyai-tdx 交叉锁定，但**本仓 golden 未重采**（F-37），逐字段语义仍标 `verified=False`。解析器对记录头做回声校验，不符即发 `field_out_of_domain` 告警 |
 | capital_changes 除权除息 | 0x000F | ⚠️ | **同一个请求体顺序 bug 已修**（2026-10-21）：修正后深/沪多只标的重放，茅台 45 条 / 平安 81 条记录全部解出，日期域 0 条畸形、类别分布合理（除权除息为主，最早回溯到平安 1990-03-01）。记录布局按 pytdx `GetXdXrInfo` 交叉验证：29B/条（`date@8`、`category@12`、16B 分类数据为 float32×4；茅台 2002-07-26 送配股前后两组股本数恰好成 1.1 倍）。**本仓 golden 未重采**（F-37），记录布局仍标 `verified=False`；块头回声不符同样发 `field_out_of_domain` 告警 |
@@ -65,7 +69,7 @@
 
 | 项 | 实测 | 说明 |
 |---|---|---|
-| 7727 主站池（4 台候选） | ⛔ | 全部连接超时；且 13 台 7709 存活主机均未双开 7727——扩展行情服务疑似整体迁移/下线 |
+| 7727 主站池（4 台候选） | ⛔ | 全部连接超时；2026-12-05 复核时 **64 台** 7709 存活主机均未双开 7727——扩展行情服务疑似整体迁移/下线 |
 | **ex_market_list** | ⛔ | 命令 offline，以 `CommandOffline` 结束；替代需调用方自选：按市场直取行情跳过目录列举 `hk_quotes`（港股）/ `us_quotes`（美股）/ `rates`（外汇）/ `dc_query`（期货期权） |
 | **ex_instruments** | ⛔ | 同上，与 ex_market_list 同因 |
 | ex_bars / ex_quotes | ⛔ | 7727 主站失效；web 侧 hk_quotes/us_quotes 已覆盖行情场景（语义直取） |

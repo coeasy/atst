@@ -20,7 +20,7 @@ import pytest
 from atst.diagnostics import WarningCode
 from atst.domain.calendar import TradingCalendar
 from atst.errors import WebSourceError
-from atst.sources._session_research import ResearchSessionMixin
+from atst.sources.session import web_session
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ def test_online_failure_falls_back_with_warning(
 
     monkeypatch.setattr("atst.sources._session_research._eastmoney_rows", boom)
     with pytest.warns(UserWarning, match=WarningCode.CALENDAR_ONLINE_FALLBACK.value):
-        rows = ResearchSessionMixin.trading_calendar(year=2026, refresh=True)
+        rows = web_session("sina").trading_calendar(year=2026, refresh=True)
 
     row = rows[0]
     assert row["year"] == 2026
@@ -72,7 +72,7 @@ def test_manual_override_beats_online_and_never_fetches(
         raise AssertionError("手动覆盖的年份不应再联网校准")
 
     monkeypatch.setattr("atst.sources._session_research._eastmoney_rows", must_not_run)
-    row = ResearchSessionMixin.trading_calendar(year=2026, refresh=True)[0]
+    row = web_session("sina").trading_calendar(year=2026, refresh=True)[0]
 
     assert row["freshness"] == "manual"
     assert row["source"] == "manual"
@@ -87,7 +87,7 @@ def test_online_success_calibrates_holidays_and_clears_estimated(
         "atst.sources._session_research._eastmoney_rows",
         lambda *args, **kwargs: _trading_rows(2026, exclude={"2026-01-01"}),
     )
-    row = ResearchSessionMixin.trading_calendar(year=2026, refresh=True)[0]
+    row = web_session("sina").trading_calendar(year=2026, refresh=True)[0]
 
     assert row["freshness"] == "online"
     assert row["source"] == "eastmoney"
@@ -109,8 +109,8 @@ def test_second_call_reuses_online_result_without_refetching(
         return _trading_rows(2026, exclude={"2026-01-01"})
 
     monkeypatch.setattr("atst.sources._session_research._eastmoney_rows", rows)
-    ResearchSessionMixin.trading_calendar(year=2026)
-    second = ResearchSessionMixin.trading_calendar(year=2026)
+    web_session("sina").trading_calendar(year=2026)
+    second = web_session("sina").trading_calendar(year=2026)
 
     assert calls["count"] == 1
     assert second[0]["freshness"] == "online"
@@ -126,7 +126,7 @@ def test_partial_year_from_upstream_falls_back_instead_of_inventing_holidays(
         lambda *args, **kwargs: partial,
     )
     with pytest.warns(UserWarning, match=WarningCode.CALENDAR_ONLINE_FALLBACK.value):
-        row = ResearchSessionMixin.trading_calendar(year=2026, refresh=True)[0]
+        row = web_session("sina").trading_calendar(year=2026, refresh=True)[0]
 
     assert row["fallback"] is True
     assert row["freshness"] != "online"
@@ -135,6 +135,6 @@ def test_partial_year_from_upstream_falls_back_instead_of_inventing_holidays(
 
 @pytest.mark.network
 def test_online_calibration_against_the_real_endpoint() -> None:
-    rows = ResearchSessionMixin.trading_calendar(year=2026, refresh=True)
+    rows = web_session("sina").trading_calendar(year=2026, refresh=True)
     assert rows[0]["year"] == 2026
     assert rows[0]["freshness"] in {"online", "estimated"}

@@ -33,6 +33,7 @@ __all__ = [
     "POOL_BY_FAMILY",
     "RankingFreshness",
     "RankingStore",
+    "candidate_pool",
     "resolve_hosts",
     "parse_server",
 ]
@@ -325,40 +326,91 @@ def _apply_ranked_observation(base: HostEntry, ranked: HostEntry) -> HostEntry:
     )
 
 
-#: 前排为 2026-11-22 从本机通达信 connect.cfg 的 49 个行情主站里逐个发
-#: ``0x044E`` 实测回包验证过的候选（51/75 个 7709 端点完成握手 + 业务请求）。
-#: 老池仅 5/20 标准族、0/4 扩展族、0/2 MAC 族仍可达；前排换源后冷启动
-#: 首请求不再吃 2s 超时。历史条目保留作为回退梯队，不再标 verified。
+#: 前排为 2026-12-05 从本机 connect.cfg + gotdx/mootdx/pytdx 公开清单发现、
+#: 经 ``atst hosts audit --samples 3`` 三次采样全部回包验证的 STANDARD 主站
+#: （64/79 台可达；最佳 8.5ms）。2026-11-22 旧池 15 台已全部不可达，保留作回退梯队，
+#: 不再标 verified。extended / mac / goods 三族 2026-12-05 实测 0 台可达，候选清单
+#: 26/0 台，维持原条目并如实标 needs_verify；f10 复用 STANDARD 物理端点。
 DEFAULT_HOST_POOL: tuple[HostEntry, ...] = (
-    # --- 2026-11-22 真机回包验证（0x044E），来自运行中的 TdxW.exe --- #
-    _h("159.75.29.111", 7709, Family.STANDARD, "广州双线主站1(2026-11)", verified=True),
-    _h("110.41.147.114", 7709, Family.STANDARD, "深圳双线主站1(2026-11)", verified=True),
-    _h("124.223.163.242", 7709, Family.STANDARD, "上海双线主站1(2026-11)", verified=True),
-    _h("122.51.120.217", 7709, Family.STANDARD, "上海双线主站2(2026-11)", verified=True),
-    _h("175.178.112.197", 7709, Family.STANDARD, "深圳双线主站4(2026-11)", verified=True),
-    _h("101.33.225.16", 7709, Family.STANDARD, "深圳双线主站3(2026-11)", verified=True),
-    _h("43.139.95.83", 7709, Family.STANDARD, "深圳双线主站6(2026-11)", verified=True),
-    _h("116.205.163.254", 7709, Family.STANDARD, "广州双线主站5(2026-11)", verified=True),
-    _h("124.71.187.122", 7709, Family.STANDARD, "上海双线主站14(2026-11)", verified=True),
-    # --- 历史梯队（2026-11-22 复测多数已不可达，保留作回退） --- #
-    _h("180.153.18.170", 7709, Family.STANDARD, "上海双线-3"),
-    _h("60.191.117.167", 7709, Family.STANDARD, "杭州-1"),
-    _h("115.238.90.165", 7709, Family.STANDARD, "杭州-2"),
-    _h("115.238.56.198", 7709, Family.STANDARD, "杭州-3"),
-    _h("218.75.126.9", 7709, Family.STANDARD, "长沙-1"),
-    _h("218.6.170.47", 7709, Family.STANDARD, "四川-1"),
-    _h("123.125.108.14", 7709, Family.STANDARD, "北京-2"),
-    _h("119.147.212.81", 7709, Family.STANDARD, "深圳双线-1"),
-    _h("218.108.98.244", 7709, Family.STANDARD, "深圳双线-2"),
+    # --- 2026-12-05 三次采样回包验证（0x044E），按 RTT 升序 --- #
+    _h("119.97.185.59", 7709, Family.STANDARD, "武汉电信主站1(2026-12)", verified=True),
+    _h("220.178.55.71", 7709, Family.STANDARD, "华林(2026-12)", verified=True),
+    _h("220.178.55.86", 7709, Family.STANDARD, "华林(2026-12)", verified=True),
+    _h("218.106.92.183", 7709, Family.STANDARD, "华林(2026-12)", verified=True),
+    _h("117.34.114.13", 7709, Family.STANDARD, "国泰君安(2026-12)", verified=True),
+    _h("117.34.114.14", 7709, Family.STANDARD, "国泰君安(2026-12)", verified=True),
+    _h("117.34.114.16", 7709, Family.STANDARD, "国泰君安(2026-12)", verified=True),
+    _h("117.34.114.17", 7709, Family.STANDARD, "国泰君安(2026-12)", verified=True),
+    _h("218.75.126.9", 7709, Family.STANDARD, "杭州电信主站J3(2026-12)", verified=True),
+    _h("117.34.114.20", 7709, Family.STANDARD, "国泰君安(2026-12)", verified=True),
+    _h("117.34.114.27", 7709, Family.STANDARD, "国泰君安(2026-12)", verified=True),
+    _h("218.106.92.182", 7709, Family.STANDARD, "华林(2026-12)", verified=True),
+    _h("115.238.56.198", 7709, Family.STANDARD, "杭州电信主站J2(2026-12)", verified=True),
+    _h("115.238.90.165", 7709, Family.STANDARD, "杭州电信主站J4(2026-12)", verified=True),
+    _h("60.191.117.167", 7709, Family.STANDARD, "杭州电信主站J1(2026-12)", verified=True),
+    _h("180.153.18.170", 7709, Family.STANDARD, "上海电信主站Z1(2026-12)", verified=True),
+    _h("122.51.232.182", 7709, Family.STANDARD, "上海双线主站7(2026-12)", verified=True),
+    _h("124.70.133.119", 7709, Family.STANDARD, "上海双线主站12(2026-12)", verified=True),
+    _h("43.136.95.205", 7709, Family.STANDARD, "深圳双线主站9(2026-12)", verified=True),
+    _h("123.60.73.44", 7709, Family.STANDARD, "上海双线主站11(2026-12)", verified=True),
+    _h("119.29.19.242", 7709, Family.STANDARD, "广发(2026-12)", verified=True),
+    _h("122.51.120.217", 7709, Family.STANDARD, "上海双线主站2(2026-12)", verified=True),
+    _h("159.75.29.111", 7709, Family.STANDARD, "广州双线主站1(2026-12)", verified=True),
+    _h("123.60.84.66", 7709, Family.STANDARD, "上海双线主站15(2026-12)", verified=True),
+    _h("124.71.187.122", 7709, Family.STANDARD, "上海双线主站14(2026-12)", verified=True),
+    _h("111.231.113.208", 7709, Family.STANDARD, "上海双线主站18(2026-12)", verified=True),
+    _h("101.33.244.209", 7709, Family.STANDARD, "深圳双线主站11(2026-12)", verified=True),
+    _h("118.25.98.114", 7709, Family.STANDARD, "上海双线主站8(2026-12)", verified=True),
+    _h("121.36.225.169", 7709, Family.STANDARD, "上海双线主站9(2026-12)", verified=True),
+    _h("124.71.187.72", 7709, Family.STANDARD, "上海双线主站13(2026-12)", verified=True),
+    _h("116.205.183.150", 7709, Family.STANDARD, "广州双线主站7(2026-12)", verified=True),
+    _h("60.12.136.250", 7709, Family.STANDARD, "杭州联通主站J2(2026-12)", verified=True),
+    _h("123.60.47.136", 7709, Family.STANDARD, "行情主站2(2026-12)", verified=True),
+    _h("43.136.96.138", 7709, Family.STANDARD, "深圳双线主站10(2026-12)", verified=True),
+    _h("101.35.121.35", 7709, Family.STANDARD, "上海双线主站17(2026-12)", verified=True),
+    _h("124.70.199.56", 7709, Family.STANDARD, "上海双线主站6(2026-12)", verified=True),
+    _h("110.41.2.72", 7709, Family.STANDARD, "深圳双线主站2(2026-12)", verified=True),
+    _h("101.42.164.241", 7709, Family.STANDARD, "北京双线主站10(2026-12)", verified=True),
+    _h("129.204.230.128", 7709, Family.STANDARD, "深圳双线主站7(2026-12)", verified=True),
+    _h("123.60.164.122", 7709, Family.STANDARD, "上海双线主站4(2026-12)", verified=True),
+    _h("116.205.163.254", 7709, Family.STANDARD, "广州双线主站5(2026-12)", verified=True),
+    _h("111.230.186.52", 7709, Family.STANDARD, "深圳双线主站8(2026-12)", verified=True),
+    _h("81.71.32.47", 7709, Family.STANDARD, "广州双线主站3(2026-12)", verified=True),
+    _h("123.60.70.228", 7709, Family.STANDARD, "上海双线主站10(2026-12)", verified=True),
+    _h("43.139.95.83", 7709, Family.STANDARD, "深圳双线主站6(2026-12)", verified=True),
+    _h("124.223.163.242", 7709, Family.STANDARD, "上海双线主站1(2026-12)", verified=True),
+    _h("113.45.184.136", 7709, Family.STANDARD, "广州双线主站8(2026-12)", verified=True),
+    _h("121.36.248.138", 7709, Family.STANDARD, "行情主站1(2026-12)", verified=True),
+    _h("106.53.63.234", 7709, Family.STANDARD, "深圳双线主站12(2026-12)", verified=True),
+    _h("116.205.171.132", 7709, Family.STANDARD, "广州双线主站6(2026-12)", verified=True),
+    _h("59.36.5.11", 7709, Family.STANDARD, "安信(2026-12)", verified=True),
+    _h("43.139.18.171", 7709, Family.STANDARD, "广州双线主站2(2026-12)", verified=True),
+    _h("119.91.226.89", 7709, Family.STANDARD, "深圳双线主站13(2026-12)", verified=True),
+    _h("82.156.174.84", 7709, Family.STANDARD, "北京双线主站9(2026-12)", verified=True),
+    _h("175.178.112.197", 7709, Family.STANDARD, "深圳双线主站4(2026-12)", verified=True),
+    _h("101.42.240.54", 7709, Family.STANDARD, "北京双线主站4(2026-12)", verified=True),
+    _h("101.43.159.194", 7709, Family.STANDARD, "北京双线主站5(2026-12)", verified=True),
+    _h("110.41.147.114", 7709, Family.STANDARD, "深圳双线主站1(2026-12)", verified=True),
+    _h("121.37.207.165", 7709, Family.STANDARD, "行情主站3(2026-12)", verified=True),
+    _h("124.71.9.153", 7709, Family.STANDARD, "广州双线主站4(2026-12)", verified=True),
+    _h("101.33.225.16", 7709, Family.STANDARD, "深圳双线主站3(2026-12)", verified=True),
+    _h("49.232.15.141", 7709, Family.STANDARD, "北京双线主站8(2026-12)", verified=True),
+    _h("152.136.191.169", 7709, Family.STANDARD, "北京双线主站7(2026-12)", verified=True),
+    _h("120.53.8.251", 7709, Family.STANDARD, "北京双线主站6(2026-12)", verified=True),
+    # --- 历史梯队（2026-12-05 三次采样均不可达，保留作回退） --- #
     _h("218.108.47.69", 7709, Family.STANDARD, "深圳双线-3"),
     _h("114.80.63.12", 7709, Family.STANDARD, "上海双线-1"),
-    _h("114.80.63.35", 7709, Family.STANDARD, "上海双线-2"),
-    _h("180.153.18.171", 7709, Family.STANDARD, "上海双线-4"),
+    _h("123.125.108.14", 7709, Family.STANDARD, "北京-2"),
+    _h("218.6.170.47", 7709, Family.STANDARD, "四川-1"),
     _h("180.153.39.51", 7709, Family.STANDARD, "上海双线-5"),
+    _h("114.80.63.35", 7709, Family.STANDARD, "上海双线-2"),
+    _h("119.147.212.81", 7709, Family.STANDARD, "深圳双线-1"),
+    _h("180.153.18.171", 7709, Family.STANDARD, "上海双线-4"),
+    _h("218.108.98.244", 7709, Family.STANDARD, "深圳双线-2"),
     _h("202.108.253.130", 7709, Family.STANDARD, "北京-1"),
     _h("124.160.88.183", 7709, Family.STANDARD, "成都-1"),
-    _h("221.231.141.60", 7709, Family.STANDARD, "南京-1"),
     _h("101.227.73.20", 7709, Family.STANDARD, "扬州-1"),
+    _h("221.231.141.60", 7709, Family.STANDARD, "南京-1"),
     _h("14.215.128.18", 7709, Family.STANDARD, "广州-1"),
     _h("59.173.18.140", 7709, Family.STANDARD, "西安-1"),
     _h("119.147.212.81", 7727, Family.EXTENDED, "扩展-深圳"),
@@ -772,6 +824,26 @@ class RankingStore:
         ]
         items.sort(key=lambda entry: entry.score)
         return items[:n]
+
+
+def candidate_pool(family: str = Family.STANDARD) -> list[HostEntry]:
+    """一个族的**全部**候选主机，不按排名排序、不截断。
+
+    与 :func:`resolve_hosts` 的分工：后者是**运行时选择器**，`max_hosts`（默认 8，
+    上限 :data:`_MAX_RESOLVED_HOSTS` = 64）是它的安全阀；本函数是**巡检口径**，
+    要的是「所有还没拿到证据的主机」。
+
+    两者必须分开，否则池子一过 64 台就自相矛盾：`hosts scan` 声称「扫整个候选池」，
+    实际被选择器的 64 台上限截掉的那 15 台，恰好是 score 最低、从没测过的一批——
+    它们最需要这次探测，却永远排不进来（2026-12-05 池子从 29 台扩到 79 台时暴露，
+    `tests/test_cli_hosts.py::test_hosts_scan_probes_the_whole_candidate_pool_not_the_top_eight`
+    当场红）。
+    """
+    _require_family_value(family, source="candidate_pool")
+    env_entries = _env_hosts(family)
+    if env_entries is not None:
+        return list(env_entries)
+    return list(POOL_BY_FAMILY[family])
 
 
 def resolve_hosts(

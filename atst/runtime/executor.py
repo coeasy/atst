@@ -15,7 +15,17 @@ from typing import Any
 
 from ..config import Config
 from ..diagnostics import EMPTY_EXPLAINED_CODES, WarningCode, record_warning, warning_sink
-from ..errors import InternalError, TdxError, TruncatedDataError, ValidationError
+from ..errors import (
+    ContractError,
+    InternalError,
+    TdxError,
+    TruncatedDataError,
+    ValidationError,
+)
+from ..providers.result_contract import (
+    CORE_RESULT_CONTRACTS,
+    ResultContract,
+)
 from ..query import QueryPlan, QuerySpec
 from ..result import Provenance, ProvenanceStep, QueryResult, ResultWarning
 from .audit import audit_runtime
@@ -105,13 +115,48 @@ _SEMANTIC_FIELD_RENAMES: Mapping[str, str] = MappingProxyType({"symbols": "symbo
 _SEMANTIC_CALL_FIELDS: tuple[str, ...] = ("symbols", "period", "count", "start", "adjustment")
 
 
-_DICT_ROW_CAPABILITIES: frozenset[str] = frozenset({"quotes", "bars"})
+#: 空结果的告警文案按能力不同（bars 说"0 根"、quotes 说"0 行"）。
+#: **是否告警**由 :class:`ResultContract` 声明决定；这张表只决定"怎么说"。
+_EMPTY_WARNERS: Mapping[str, Any] = MappingProxyType(
+    {"bars": _warn_empty_bars, "quotes": _warn_empty_quotes}
+)
 
 
-def _canonical_rows(data: Any) -> Any:
-    """把行数据统一成 canonical dict 行（仅 ``_DICT_ROW_CAPABILITIES`` 内生效）。"""
+def _result_contract_for(plan: QueryPlan, binding: DirectBinding) -> ResultContract:
+    """取该次查询的返回契约：核心能力走常量表，迁移能力读绑定声明。"""
+    cap = plan.spec.capability
+    core = CORE_RESULT_CONTRACTS.get(cap)
+    if core is not None:
+        return core
+    if binding.executor_name != "_migrated_capability":
+        return ResultContract()
+    from ..providers import binding_for
+
+    try:
+        item = binding_for(plan.provider, plan.channel, cap)
+    except KeyError:
+        return ResultContract()
+    return ResultContract(row_shape=item.row_shape, empty_semantics=item.empty_semantics)
+
+
+def _canonical_rows(data: Any, *, declared: bool) -> Any:
+    """把行数据统一成 canonical dict 行。
+
+    ``declared=True``（契约声明 ``row_shape="rows"``）时**校验**：规范不成 dict 的
+    行抛 :class:`ContractError`，不把形状错误的 Provider 返回值伪装成成功数据。
+    ``declared=False`` 保持历史行为——非行数据（``security_count`` 的 int、
+    ``sync_daily`` 的汇总 dict）原样返回。
+    """
+    if data is None:
+        #: 历史语义：``None`` 表示"没有可判定的行集合"（空结果告警本就显式
+        #: 排除 None），不是形状违约。契约只拒绝真正的错型返回值。
+        return None
     if not isinstance(data, list):
-        #: 非行数据（如 ``security_count`` 的 int、``sync_daily`` 的汇总 dict）不碰。
+        if declared:
+            raise ContractError(
+                "row_shape='rows' 的能力返回了非列表",
+                context={"data_type": type(data).__name__},
+            )
         return data
     out: list[Any] = []
     for row in data:
@@ -120,11 +165,17 @@ def _canonical_rows(data: Any) -> Any:
             continue
         to_dict = getattr(row, "to_dict", None)
         if callable(to_dict):
-            out.append(to_dict())
+            value = to_dict()
         elif is_dataclass(row) and not isinstance(row, type):
-            out.append(asdict(row))
+            value = asdict(row)
         else:
-            out.append(row)
+            value = row
+        if declared and not isinstance(value, dict):
+            raise ContractError(
+                "row_shape='rows' 的能力返回了无法规范成 dict 的行",
+                context={"row_type": type(row).__name__},
+            )
+        out.append(value)
     return out
 
 
@@ -301,6 +352,9 @@ class DirectProviderExecutor:
             ) from exc
 
         fn = getattr(self, binding.executor_name)
+        #: 返回契约与路由同源：核心能力取常量表，迁移能力读它自己的绑定声明。
+        #: 空结果告警与行规范化都按这份声明走，不再按能力名写第二套 ``if`` 链。
+        contract = _result_contract_for(plan, binding)
         #: P1-4（provider 身份修复）：``web_session`` 后端的真实出数源（如 sina）
         #: 透传进 ``Provenance.upstream``——derived 这类聚合 Provider 的结果才能
         #: 读出量纲属于哪家（架构报告 A3）。取数规则本体在 execute_capability
@@ -328,16 +382,21 @@ class DirectProviderExecutor:
                 #: 空结果判据量的是 **Provider 原样返回的那一页**，因此必须先于日期区间
                 #: 裁剪——区间裁空有它自己的两条告警（``bars_range_uncovered`` /
                 #: ``bars_range_interior_empty``），在这里再报一次"0 根"就是重复记账。
-                if plan.spec.capability == "bars" and not data:
-                    _warn_empty_bars(plan, collected)
-                if plan.spec.capability == "quotes" and data is not None and not data:
-                    _warn_empty_quotes(plan, collected)
+                warner = _EMPTY_WARNERS.get(plan.spec.capability)
+                if (
+                    contract.empty_semantics == "warn_empty"
+                    and warner is not None
+                    and data is not None
+                    and not data
+                ):
+                    warner(plan, collected)
                 #: 日期区间在取回的那一页上做过滤，并当场回答"这一页盖不盖得住区间"。
                 data = self._apply_bar_range(plan, data)
-                #: quotes/bars 的内核出口统一为 canonical dict 行：Provider 之间
-                #: 同一种能力只准有一种行形状（``_DICT_ROW_CAPABILITIES``）。
-                if plan.spec.capability in _DICT_ROW_CAPABILITIES:
-                    data = _canonical_rows(data)
+                #: 行形状由契约声明决定：声明 rows 的能力出口统一为 canonical dict 行，
+                #: 且规范不成 dict 的行直接 ContractError——Provider 的形状错误不许
+                #: 被当成一条"成功但奇怪"的数据下发。
+                if contract.row_shape == "rows":
+                    data = _canonical_rows(data, declared=True)
             except TdxError as exc:
                 exc.context.setdefault("provider", plan.provider)
                 exc.context.setdefault("channel", plan.channel)

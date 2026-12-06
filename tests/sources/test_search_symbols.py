@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from atst.sources.session import WebQuoteSession
+from atst.sources.session import WebQuoteSession, web_session
 from atst.sources.sources import KNOWN_SOURCES
 
 pytestmark = pytest.mark.unit
@@ -34,7 +34,7 @@ def patch_suggest(monkeypatch: pytest.MonkeyPatch):
 
 class TestSearchSymbols:
     def test_display_and_fields(self, patch_suggest) -> None:
-        rows = WebQuoteSession.search_symbols("maotai")
+        rows = web_session("sina").search_symbols("maotai")
         assert rows[0] == {
             "code": "600519",
             "name": "贵州茅台",
@@ -44,29 +44,31 @@ class TestSearchSymbols:
         }
 
     def test_market_filter(self, patch_suggest) -> None:
-        rows = WebQuoteSession.search_symbols("maotai", market="sz")
+        rows = web_session("sina").search_symbols("maotai", market="sz")
         assert [r["code"] for r in rows] == ["000858"]
         assert rows[0]["display"] == "五粮液(000858)"
 
     def test_market_filter_empty_result(self, patch_suggest) -> None:
-        assert WebQuoteSession.search_symbols("maotai", market="hk") == []
+        assert web_session("sina").search_symbols("maotai", market="hk") == []
 
     def test_limit_truncates(self, patch_suggest) -> None:
-        assert len(WebQuoteSession.search_symbols("maotai", limit=1)) == 1
+        assert len(web_session("sina").search_symbols("maotai", limit=1)) == 1
 
     def test_api_entry_matches_session(self, patch_suggest) -> None:
         """WebQuoteSession.search_symbols 与 WebQuoteSession 同实现。"""
-        assert WebQuoteSession.search_symbols("maotai") == WebQuoteSession.search_symbols("maotai")
+        assert web_session("sina").search_symbols("maotai") == web_session("sina").search_symbols(
+            "maotai"
+        )
 
     def test_existing_candidates_have_display(self, patch_suggest) -> None:
         """候选即使源缺 display 也自动补齐；已有 display 不覆盖。"""
-        rows = WebQuoteSession.search_symbols("maotai")
+        rows = web_session("sina").search_symbols("maotai")
         assert all(it.get("display") for it in rows)
 
 
 class TestIndexList:
     def test_static_catalog(self) -> None:
-        rows = WebQuoteSession.index_list()
+        rows = web_session("sina").index_list()
         names = {r["name"] for r in rows}
         assert {"上证指数", "深证成指", "创业板指", "沪深300"} <= names
         for r in rows:
@@ -74,7 +76,7 @@ class TestIndexList:
             assert r["market"] in ("sh", "sz")
 
     def test_api_entry_same(self) -> None:
-        assert WebQuoteSession.index_list() == WebQuoteSession.index_list()
+        assert web_session("sina").index_list() == web_session("sina").index_list()
 
 
 class TestCorporateActionAlias:
@@ -103,8 +105,8 @@ class TestWencaiFacadeEntry:
             "atst.sources.wencai.WencaiSource.fetch_strategy",
             lambda self, query, *, page=1, limit=50: [{"股票代码": "600519"}],
         )
-        assert WebQuoteSession.wencai("连板3板以上", limit=20) == [{"股票代码": "600519"}]
-        assert WebQuoteSession.wencai("连板3板以上") == [{"股票代码": "600519"}]
+        assert web_session("sina").wencai("连板3板以上", limit=20) == [{"股票代码": "600519"}]
+        assert web_session("sina").wencai("连板3板以上") == [{"股票代码": "600519"}]
 
     def test_spec_capability_wired(self) -> None:
         """registry 一致性：wencai 能力有 facade 方法且源已注册。"""

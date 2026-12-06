@@ -13,7 +13,7 @@ import pytest
 from atst.errors import SourceDeprecated, WebSourceError
 from atst.sources.base import HttpResponse, RateLimiter
 from atst.sources.corporate import EastmoneyIpoSource
-from atst.sources.session import WebQuoteSession
+from atst.sources.session import web_session
 from atst.sources.sources import KNOWN_SOURCES
 
 pytestmark = pytest.mark.unit
@@ -103,8 +103,8 @@ class TestStockBoards:
             "atst.sources.boards.EastmoneyBoardSource.fetch_stock_boards",
             lambda self, symbol: [{"code": "BK0456", "name": "家用电器"}],
         )
-        assert WebQuoteSession.stock_boards("000651")[0]["code"] == "BK0456"
-        assert WebQuoteSession.stock_boards("000651")[0]["code"] == "BK0456"
+        assert web_session("sina").stock_boards("000651")[0]["code"] == "BK0456"
+        assert web_session("sina").stock_boards("000651")[0]["code"] == "BK0456"
 
     def test_spec_capability(self) -> None:
         assert "stock_boards" in KNOWN_SOURCES["eastmoney"].capabilities
@@ -197,9 +197,9 @@ class TestIpoCalendar:
             "atst.sources.corporate.EastmoneyIpoSource.fetch_ipo",
             lambda self, **kw: [{"code": "301686", "apply_date": "2026-09-10"}],
         )
-        rows = WebQuoteSession.ipo_calendar(apply_date="2026-09-10")
+        rows = web_session("sina").ipo_calendar(apply_date="2026-09-10")
         assert rows[0]["code"] == "301686"
-        assert WebQuoteSession.ipo_calendar()[0]["code"] == "301686"
+        assert web_session("sina").ipo_calendar()[0]["code"] == "301686"
 
     def test_spec_capability(self) -> None:
         assert "ipo" in KNOWN_SOURCES["corporate"].capabilities
@@ -217,17 +217,17 @@ class TestBigOrderFlow:
             return [{"code": "000651", "main_net": 1.2e8, "main_net_ratio": 5.2}]
 
         monkeypatch.setattr("atst.sources.fundflow.EastmoneyFundFlowSource.fetch_flow", fake_flow)
-        row = WebQuoteSession.big_order_flow("000651")
+        row = web_session("sina").big_order_flow("000651")
         assert captured["symbols"] == ["000651"]
         assert row is not None and row["main_net_ratio"] == 5.2
-        assert WebQuoteSession.big_order_flow("000651") is not None
+        assert web_session("sina").big_order_flow("000651") is not None
 
     def test_none_when_no_data(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             "atst.sources.fundflow.EastmoneyFundFlowSource.fetch_flow",
             lambda self, symbols: [],
         )
-        assert WebQuoteSession.big_order_flow("999999") is None
+        assert web_session("sina").big_order_flow("999999") is None
 
 
 # --------------------------------------------------------------------------- #
@@ -246,19 +246,19 @@ class TestLiveSmoke:
             pytest.skip(f"源调用异常（沙箱可能拦截）：{exc}")
 
     def test_stock_boards_live(self) -> None:
-        rows = self._guarded(lambda: WebQuoteSession.stock_boards("000651"))
+        rows = self._guarded(lambda: web_session("sina").stock_boards("000651"))
         assert rows and all(r["code"].startswith("BK") for r in rows)
         assert all(isinstance(r["pct_change"], (int, float)) for r in rows)
 
     def test_ipo_live(self) -> None:
-        rows = self._guarded(lambda: WebQuoteSession.ipo_calendar(size=5))
+        rows = self._guarded(lambda: web_session("sina").ipo_calendar(size=5))
         assert isinstance(rows, list)
         for r in rows:
             assert r["code"] and r["apply_date"]
             assert r["issue_price"] is None or r["issue_price"] > 0
 
     def test_big_order_flow_live(self) -> None:
-        row = self._guarded(lambda: WebQuoteSession.big_order_flow("000651"))
+        row = self._guarded(lambda: web_session("sina").big_order_flow("000651"))
         if row is None:  # 非交易时段 ulist 可能返回空 diff
             pytest.skip("资金流暂无数据（非交易时段）")
         assert row["main_net"] == row["main_net"]  # NaN 检查（自反性）

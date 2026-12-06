@@ -408,7 +408,11 @@ def test_ws_method_rejects_and_accepts_by_the_table(method: str) -> None:
     assert error["data"]["context"]["unknown_fields"] == [UNKNOWN]
 
 
-def _mcp_sample(spec: dict[str, Any]) -> Any:
+def _mcp_sample(key: str, spec: dict[str, Any]) -> Any:
+    #: ``capability`` 是枚举域（必须是真实能力名），通用字符串样例 "tdx" 不在域内；
+    #: 取一个真实能力名，工具对非法名的拒绝由它自己的 schema 判据负责。
+    if key == "capability":
+        return "bars"
     kind = spec.get("type")
     if kind == "integer":
         return 1
@@ -431,7 +435,7 @@ def test_mcp_tool_rejects_and_accepts_by_its_schema(tool: Any) -> None:
     server = MCPServer(_Recorder())  # type: ignore[arg-type]
     properties = tool.inputSchema["properties"]
     assert properties, f"{tool.name} 没有声明任何属性，判据会被架空"
-    payload = {key: _mcp_sample(spec) for key, spec in properties.items()}
+    payload = {key: _mcp_sample(key, spec) for key, spec in properties.items()}
 
     def _call(arguments: dict[str, Any]) -> dict[str, Any]:
         reply = server.handle_request(

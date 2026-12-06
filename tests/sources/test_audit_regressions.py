@@ -16,7 +16,7 @@ import pytest
 from atst.diagnostics import WarningCode, warning_sink
 from atst.errors import AllSourcesExhausted, CompatibilityError, SourceDeprecated, WebSourceError
 from atst.sources._base_http import HttpResponse
-from atst.sources._session_research import ResearchSessionMixin
+from atst.sources.session import web_session
 from atst.sources.sina.adapters import SinaSource
 from atst.sources.tencent.adapters import TencentSource
 
@@ -43,7 +43,7 @@ class TestMacroRepoRatePositionalParsing:
     ) -> None:
         """`2026-09-30,,1.85,2.10` → FR001=None, FR007=1.85, FR014=2.10（不再整行丢弃）。"""
         _feed_csv(monkeypatch, "date,FR001,FR007,FR014\r\n2026-09-30,,1.85,2.10\r\n")
-        assert ResearchSessionMixin.macro_repo_rate() == [
+        assert web_session("sina").macro_repo_rate() == [
             {"date": "2026-09-30", "FR001": None, "FR007": "1.85", "FR014": "2.10"}
         ]
 
@@ -52,7 +52,7 @@ class TestMacroRepoRatePositionalParsing:
     ) -> None:
         """`...,1.50,,2.10,9.99` → FR007=None、FR014=2.10（不再错位成 2.10/9.99）。"""
         _feed_csv(monkeypatch, "date,FR001,FR007,FR014,x\r\n2026-09-30,1.50,,2.10,9.99\r\n")
-        assert ResearchSessionMixin.macro_repo_rate() == [
+        assert web_session("sina").macro_repo_rate() == [
             {"date": "2026-09-30", "FR001": "1.50", "FR007": None, "FR014": "2.10"}
         ]
 
@@ -68,7 +68,7 @@ class TestRiskScanPartialFailureWarning:
 
         monkeypatch.setattr("atst.sources._session_research._eastmoney_rows", fake_rows)
         with warning_sink() as caveats:
-            rows = ResearchSessionMixin.risk_scan("600519")
+            rows = web_session("sina").risk_scan("600519")
         assert rows == [{"kind": "goodwill", "NOTICE_DATE": "2026-01-01"}]
         assert [w.code for w in caveats] == [WarningCode.QUOTES_PARTIAL_FAILURE]
         assert "pledge" in caveats[0].message and "1/2" in caveats[0].message

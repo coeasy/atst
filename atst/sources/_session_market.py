@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from ..domain.models import Bar, MinutePoint, Quote
 from ..domain.period import PERIOD_ALIASES, normalize_bar_period
 from ..errors import CompatibilityError
+from ._session_runtime import SessionRuntime
 from .base import normalize_symbol
 from .sources import BOC, SINA, TENCENT
 
@@ -145,7 +146,7 @@ def _capability_adapter(
     return adapter_class_for(pid, capability)
 
 
-class QuoteSessionMixin:
+class QuoteSessionMixin(SessionRuntime):
     """实时行情 / 港美股 / 全市场快照 / 大盘统计 / 指数 / 汇率。"""
 
     # These members are provided by ``session._SessionBase`` at runtime.  Keep
@@ -185,8 +186,7 @@ class QuoteSessionMixin:
             ) from exc
 
     # -- 港股 / 美股 -------------------------------------------------------- #
-    @staticmethod
-    def hk_quotes(codes: Sequence[str], *, provider: str = "tencent") -> list[Quote]:
+    def hk_quotes(self, codes: Sequence[str], *, provider: str = "tencent") -> list[Quote]:
         """港股实时行情。
 
         Parameters
@@ -203,15 +203,14 @@ class QuoteSessionMixin:
         from .tencent.adapters import HkSource
 
         src_cls = SinaHkSource if provider == "sina" else HkSource
-        src = src_cls(client=_shared_http())
+        src = self._source(src_cls)
         try:
             seq = [codes] if isinstance(codes, str) else list(codes)
             return src.fetch(seq)
         finally:
             src.close()
 
-    @staticmethod
-    def us_quotes(codes: Sequence[str]) -> list[Quote]:
+    def us_quotes(self, codes: Sequence[str]) -> list[Quote]:
         """美股实时行情（腾讯 qt.gtimg.cn q=usXXXXX）。
 
         Parameters
@@ -224,7 +223,7 @@ class QuoteSessionMixin:
         """
         from .tencent.adapters import UsSource
 
-        src = UsSource(client=_shared_http())
+        src = self._source(UsSource)
         try:
             seq = [codes] if isinstance(codes, str) else list(codes)
             return src.fetch(seq)
@@ -274,8 +273,7 @@ class QuoteSessionMixin:
         )
 
     # -- 外盘 / 大盘统计 ----------------------------------------------------- #
-    @staticmethod
-    def globals(codes: Sequence[str] | None = None) -> list[Quote]:
+    def globals(self, codes: Sequence[str] | None = None) -> list[Quote]:
         """外盘行情（贵金属 / 能源 / 有色 / 农产品）。
 
         Parameters
@@ -286,21 +284,20 @@ class QuoteSessionMixin:
         """
         from .global_market import TencentGlobalSource
 
-        src = TencentGlobalSource(client=_shared_http())
+        src = self._source(TencentGlobalSource)
         try:
             return src.fetch(list(codes) if codes else [])
         finally:
             src.close()
 
-    @staticmethod
-    def market_stat(codes: Sequence[str] | None = None) -> list[Quote]:
+    def market_stat(self, codes: Sequence[str] | None = None) -> list[Quote]:
         """大盘统计（点位 + 全市场成交量/额 + 总市值）。
 
         ``codes`` 形如 ``["sh000001", "sz399001"]``；``None`` 表示主要指数。
         """
         from .global_market import TencentMarketStatSource
 
-        src = TencentMarketStatSource(client=_shared_http())
+        src = self._source(TencentMarketStatSource)
         try:
             return src.fetch(list(codes) if codes else [])
         finally:
@@ -316,15 +313,14 @@ class QuoteSessionMixin:
         """中国银行外汇牌价。"""
         from .boc.adapters import BocSource
 
-        src = BocSource(**self._kwargs, client=_shared_http())
+        src = self._source(BocSource, **self._kwargs)
         try:
             return src.fetch_rates()
         finally:
             src.close()  # P1 #14: 释放连接池
 
     # -- 辅助 --------------------------------------------------------------- #
-    @staticmethod
-    def _normalize(code: str) -> str:
+    def _normalize(self, code: str) -> str:
         # 委托统一符号引擎（单一事实源），不再手动拼接市场前缀，
         # 避免与 domain.symbol 推断逻辑漂移（P1 #9）
         try:
@@ -333,7 +329,7 @@ class QuoteSessionMixin:
             return str(code).strip().lower()
 
 
-class KlineSessionMixin:
+class KlineSessionMixin(SessionRuntime):
     """K 线 / 当日分时 / 历史行情 / 逐笔成交。"""
 
     # -- K 线 --------------------------------------------------------------- #
@@ -370,7 +366,7 @@ class KlineSessionMixin:
             # P2-4(b)/F3: 分钟 K 线按市场换源不再手写 if mkt in ("hk", "us")——
             # 查 providers 声明（tencent.DEFAULT_CAPABILITIES 声明总默认 mkline，
             # eastmoney.MARKET_DEFAULT_CAPABILITIES 声明 hk/us 分叉 push2his）。
-            src: Any = _capability_adapter("minute_klines", symbol=symbol)(client=_shared_http())
+            src: Any = self._source(_capability_adapter("minute_klines", symbol=symbol))
             try:
                 # 绑定声明不含参数元数据：按实现签名透传 adjust——东财 push2his
                 # 支持，腾讯 mkline 不支持；与旧硬编码的逐调用行为一致。
@@ -384,7 +380,7 @@ class KlineSessionMixin:
         # 方法内导入：保留测试对 atst.sources.tencent.adapters.KlineSource 的注入 seam
         from .tencent.adapters import KlineSource as _KlineSource
 
-        src = _KlineSource(client=_shared_http())
+        src = self._source(_KlineSource)
         try:
             return src.fetch_bars(symbol, period=p, count=count, adjust=adjust)
         finally:
@@ -395,15 +391,15 @@ class KlineSessionMixin:
         """当日 1 分钟分时（价格 / 分钟增量成交量 / 增量成交额）。"""
         from .tencent.adapters import MinuteSource
 
-        src = MinuteSource(client=_shared_http())
+        src = self._source(MinuteSource)
         try:
             return src.fetch_minute(symbol)
         finally:
             src.close()
 
     # -- 历史行情 ----------------------------------------------------------- #
-    @staticmethod
     def history(
+        self,
         symbol: str,
         *,
         period: str = "day",
@@ -446,15 +442,14 @@ class KlineSessionMixin:
             from ..errors import ValidationError
 
             raise ValidationError(f"history 无 source={source!r} 绑定（仅 'sina' / 'eastmoney'）")
-        src: Any = _capability_adapter("history", provider=pid)(client=_shared_http())
+        src: Any = self._source(_capability_adapter("history", provider=pid))
         try:
             return src.fetch_bars(symbol, period=period, count=count, adjust=adjust)
         finally:
             src.close()
 
     # -- 逐笔成交 ----------------------------------------------------------- #
-    @staticmethod
-    def ticks(symbol: str, *, max_pages: int = 1) -> list[Any]:
+    def ticks(self, symbol: str, *, max_pages: int = 1) -> list[Any]:
         """当日逐笔成交明细（腾讯，每页 70 条）。
 
         Returns
@@ -464,18 +459,17 @@ class KlineSessionMixin:
         """
         from .ticks import TencentTickSource
 
-        src = TencentTickSource(client=_shared_http())
+        src = self._source(TencentTickSource)
         try:
             return src.fetch_ticks(symbol, max_pages=max_pages)
         finally:
             src.close()
 
-    @staticmethod
-    def intraday(symbol: str) -> list[MinutePoint]:
+    def intraday(self, symbol: str) -> list[MinutePoint]:
         """当日 1 分钟分时成交（东财，含均价；分钟数多于腾讯分时）。"""
         from .ticks import EastmoneyTrendsSource
 
-        src = EastmoneyTrendsSource(client=_shared_http())
+        src = self._source(EastmoneyTrendsSource)
         try:
             return src.fetch_minutes(symbol)
         finally:

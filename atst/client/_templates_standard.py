@@ -67,6 +67,13 @@ from .core import (  # B1：共享核心（纯协议构造，无 I/O）
 #: ``>255`` 直接 struct.error 且绕过逐只回退设计；80 为保守分片值。
 _QUOTES_SNAPSHOT_BATCH = 80
 
+#: 0x0FC5 ``count=0`` 的语义是「按 Provider 缺省取数」（MCP ``get_trades`` 的
+#: inputSchema 明写 ``zero means provider default``）。服务端对 ``count=0`` 实回
+#: 0 条——2026-12-05 盘中 CLI ``atst trades sh600519 --provider tdx`` 当场复现，
+#: 而同一能力的 tencent 缺省回 70 条。480 取一整个交易日常见逐笔量的保守上界内，
+#: 且远低于 16-bit 请求域上限；显式正数仍逐字下发，不在这里改写。
+_TRADE_TODAY_DEFAULT_COUNT = 480
+
 #: 0x052D 服务端单请求 K 线上限（v5 PG1：原 ``SecurityBarsParser`` 类常量
 #: 是死代码，无任何调用方——现由 client 侧 ``bars()`` 真正消费，作为分页
 #: 页大小。保持解析器常量为单一事实源，此处仅引用）。
@@ -501,7 +508,9 @@ class _StandardFamilyTemplates(_TrampolineMixin):
 
         同样**市场在前**：旧实现 ``<6s code><H market><H start><H count>`` 让沪市
         回 2 字节空桩（声明 0 条），深市"碰巧"有响应。修正后深/沪均正常返回
-        逐笔记录。``start`` 自最新一笔往回数（``0`` = 当日最后 ``count`` 笔），
+        逐笔记录。``start`` 自最新一笔往回数（``0`` = 当日最后 ``count`` 笔）；
+        ``count=0`` 表示按 Provider 缺省取数（见 :data:`_TRADE_TODAY_DEFAULT_COUNT`），
+        与 tencent / baidu 同一口径。显式正数逐字下发。
         逐笔累加价末条与实时行情价一致；全日逐笔按分钟汇总与同日 0x052D
         一分钟 K 线逐桶对账 237/240（余下 3 桶为竞价并入，算术精确相符）。
         布局与判据见
@@ -509,7 +518,11 @@ class _StandardFamilyTemplates(_TrampolineMixin):
         """
         mkt, code = split_symbol(symbol)
         offset = _require_int("start", start, minimum=0, maximum=0xFFFF)
-        page_size = _require_int("count", count, minimum=0, maximum=0xFFFF)
+        page_size = (
+            _TRADE_TODAY_DEFAULT_COUNT
+            if count == 0
+            else _require_int("count", count, minimum=1, maximum=0xFFFF)
+        )
         code6 = code.encode("ascii")[:6].ljust(6, b"\x00")
         body = struct.pack("<H6sHH", mkt, code6, offset, page_size)
         return (

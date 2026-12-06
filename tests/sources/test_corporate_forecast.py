@@ -9,7 +9,7 @@ import pytest
 
 from atst.errors import TdxError
 from atst.sources.corporate import EastmoneyForecastSource
-from atst.sources.session import WebQuoteSession
+from atst.sources.session import web_session
 
 pytestmark = pytest.mark.unit
 
@@ -69,7 +69,7 @@ def test_fetch_forecast_report_date_filter_format(
 @pytest.mark.network
 def test_forecast_live_structure() -> None:
     try:
-        rows = WebQuoteSession.forecast(size=3)
+        rows = web_session("sina").forecast(size=3)
     except (TdxError, OSError, TimeoutError) as exc:
         pytest.skip(f"东财网络不可达或受限：{exc}")
     except Exception as exc:  # noqa: BLE001

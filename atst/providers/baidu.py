@@ -54,7 +54,7 @@ BINDINGS: tuple[CapabilityBinding, ...] = (
         channel="catalog",
         backend="web_session",
         method="baidu_kline",
-        source="sina",
+        source="baidu",
     ),
     CapabilityBinding(
         capability="baidu_minute",
@@ -62,7 +62,7 @@ BINDINGS: tuple[CapabilityBinding, ...] = (
         channel="catalog",
         backend="web_session",
         method="baidu_minute",
-        source="sina",
+        source="baidu",
     ),
     CapabilityBinding(
         capability="baidu_quote",
@@ -70,7 +70,7 @@ BINDINGS: tuple[CapabilityBinding, ...] = (
         channel="catalog",
         backend="web_session",
         method="baidu_quote",
-        source="sina",
+        source="baidu",
     ),
     CapabilityBinding(
         capability="baidu_ticks",
@@ -78,7 +78,7 @@ BINDINGS: tuple[CapabilityBinding, ...] = (
         channel="catalog",
         backend="web_session",
         method="baidu_ticks",
-        source="sina",
+        source="baidu",
     ),
     CapabilityBinding(
         capability="baidu_valuation_history",
@@ -86,7 +86,7 @@ BINDINGS: tuple[CapabilityBinding, ...] = (
         channel="catalog",
         backend="web_session",
         method="baidu_valuation_history",
-        source="sina",
+        source="baidu",
     ),
     CapabilityBinding(
         capability="minute",

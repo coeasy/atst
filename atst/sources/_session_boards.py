@@ -12,26 +12,27 @@ from __future__ import annotations
 from typing import Any
 
 from ..domain.models import Quote
-from ._session_market import _shared_http
+
+# D1/D2 测试注入缝：生产路径不读，由会话级 _http() 统一取客户端。
+from ._session_market import _shared_http  # noqa: F401
+from ._session_runtime import SessionRuntime
 
 
-class BoardSessionMixin:
+class BoardSessionMixin(SessionRuntime):
     """板块 / 排行 / 人气榜。"""
 
     # -- 板块 --------------------------------------------------------------- #
-    @staticmethod
-    def industry_boards() -> list[dict[str, Any]]:
+    def industry_boards(self) -> list[dict[str, Any]]:
         """新浪行业板块列表（49 行业，含领涨股与板块成交量/额）。"""
         from .boards import SinaIndustryBoardSource
 
-        src = SinaIndustryBoardSource(client=_shared_http())
+        src = self._source(SinaIndustryBoardSource)
         try:
             return src.fetch_boards()
         finally:
             src.close()
 
-    @staticmethod
-    def board_list(board: str = "concept") -> list[dict[str, Any]]:
+    def board_list(self, board: str = "concept") -> list[dict[str, Any]]:
         """新浪板块列表（``concept`` 概念约 175 个 / ``region`` 地域 31 个
         / ``industry`` 新版行业 84 个，含领涨股与板块量额统计）。
 
@@ -47,66 +48,61 @@ class BoardSessionMixin:
         """
         from .boards import SinaBoardListSource
 
-        src = SinaBoardListSource(client=_shared_http())
+        src = self._source(SinaBoardListSource)
         try:
             return src.fetch_boards(board)
         finally:
             src.close()
 
-    @staticmethod
     def board_members(
-        node: str, *, page_size: int = 100, max_pages: int | None = None
+        self, node: str, *, page_size: int = 100, max_pages: int | None = None
     ) -> list[Quote]:
         """新浪板块成分行情（node 来自 industry_boards / board_list 的 code 字段）。"""
         from .boards import SinaBoardMemberSource
 
-        src = SinaBoardMemberSource(client=_shared_http())
+        src = self._source(SinaBoardMemberSource)
         try:
             return src.fetch_members(node, page_size=page_size, max_pages=max_pages)
         finally:
             src.close()
 
-    @staticmethod
     def board_rank(
-        board: str = "industry", *, limit: int = 20, page: int = 1
+        self, board: str = "industry", *, limit: int = 20, page: int = 1
     ) -> list[dict[str, Any]]:
         """腾讯板块排行（industry/concept/region，含领涨股与 5/20 日涨幅）。"""
         from .boards import TencentBoardRankSource
 
-        src = TencentBoardRankSource(client=_shared_http())
+        src = self._source(TencentBoardRankSource)
         try:
             return src.fetch_boards(board, limit=limit, page=page)
         finally:
             src.close()
 
-    @staticmethod
     def em_boards(
-        board: str = "industry", *, limit: int = 100, page: int = 1
+        self, board: str = "industry", *, limit: int = 100, page: int = 1
     ) -> list[dict[str, Any]]:
         """东财板块列表（industry/concept/region，代码形如 BK0475）。"""
         from .boards import EastmoneyBoardSource
 
-        src = EastmoneyBoardSource(client=_shared_http())
+        src = self._source(EastmoneyBoardSource)
         try:
             return src.fetch_boards(board, limit=limit, page=page)
         finally:
             src.close()
 
-    @staticmethod
     def em_board_members(
-        board_code: str, *, limit: int = 100, page: int = 1
+        self, board_code: str, *, limit: int = 100, page: int = 1
     ) -> list[dict[str, Any]]:
         """东财板块成分（board_code 形如 BK0475）。"""
         from .boards import EastmoneyBoardSource
 
-        src = EastmoneyBoardSource(client=_shared_http())
+        src = self._source(EastmoneyBoardSource)
         try:
             return src.fetch_members(board_code, limit=limit, page=page)
         finally:
             src.close()
 
-    @staticmethod
-    def stock_boards(symbol: str) -> list[dict[str, Any]]:
+    def stock_boards(self, symbol: str) -> list[dict[str, Any]]:
         """个股所属板块（行业/概念/地域全量，按板块涨跌幅降序）。
 
         与 :meth:`em_board_members`（板块 → 成分）方向互补：
@@ -120,14 +116,14 @@ class BoardSessionMixin:
         """
         from .boards import EastmoneyBoardSource
 
-        src = EastmoneyBoardSource(client=_shared_http())
+        src = self._source(EastmoneyBoardSource)
         try:
             return src.fetch_stock_boards(symbol)
         finally:
             src.close()
 
-    @staticmethod
     def board_attribution(
+        self,
         symbol: str = "",
         *,
         board_code: str = "",
@@ -226,7 +222,7 @@ class BoardSessionMixin:
         elif board_name:
             filters.append(f'BOARD_NAME="{board_name.strip()}"')
 
-        src = EastmoneyDataCenterSource(report="board_attribution", client=_shared_http())
+        src = self._source(EastmoneyDataCenterSource, report="board_attribution")
         try:
             return src.fetch_rows(
                 filters=filters,

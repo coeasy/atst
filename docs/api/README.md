@@ -1,6 +1,6 @@
 # API 参考
 
-当前 `2.2.0`（已发布）；随 `v2.2.0` 标签发布 GitHub Release [`v2.2.0`](https://github.com/coeasy/atst/releases/tag/v2.2.0)，PyPI 最新 `2.2.0`（2026-11-25，由 CI 的 `PUBLIC_RELEASE` 开关控制） · [CHANGELOG](../../CHANGELOG.md) · [v1→v2 迁移指南](../migration/v2.md)
+当前 `2.3.0`（**未发布**，待打 tag）；已发布的最新版本是 `v2.2.0`（GitHub Release [`v2.2.0`](https://github.com/coeasy/atst/releases/tag/v2.2.0)，PyPI 最新 `2.2.0`，2026-11-25，由 CI 的 `PUBLIC_RELEASE` 开关控制） · [CHANGELOG](../../CHANGELOG.md) · [v1→v2 迁移指南](../migration/v2.md)
 
 > 本页对应 `/v13/` 服务面与单一执行内核。完整 docstring 驱动文档
 > 由 `pdoc`/`mkdocstrings` 生成；此处提供稳定入口和模块索引。
@@ -121,7 +121,7 @@
 | `atst.server.runtime_http` | FastAPI 网关工厂（12 路由：`/v13/quotes` `/v13/bars/{symbol}` `/v13/snapshot/{symbol}` `/v13/minute/{symbol}` `/v13/trades/{symbol}` `/v13/security/count` `/v13/security/list` `/v13/query/{capability}` `/v13/capabilities` `/v13/universe` `/v13/universe/{kind}` `/v13/runtime/health`）；复权 K 线走通用入口 POST `/v13/query/{capability}`（capability=adjusted_bars）|
 | `atst.server.runtime_ws` | WebSocket JSON-RPC（13 方法：quotes/bars/snapshot/minute/trades/security.count/security.list/query/runtime.capabilities/runtime.health/subscribe/unsubscribe/list）；其中 `subscribe`/`unsubscribe`/`list` 为实时订阅控制面（配合服务端 `push` 推送帧），复权走 `query`（`capability=adjusted_bars`），见 `docs/api/interfaces.md`「WebSocket 实时订阅」|
 | `atst.server.runtime_ws_server` | WS 服务宿主（`serve_runtime_ws`；一键拉起 `python -m atst.server.runtime_ws_server`）|
-| `atst.server.mcp` | MCP stdio 工具（9 项：`query_capability`/`get_bars`/`get_quote`/`get_quotes`/`get_snapshot`/`get_minute_today`/`get_trades`/`get_security_count`/`get_security_list`；一键拉起 `python -m atst.server.mcp`，不需要 extra。复权 K 线走 query_capability 通用入口）|
+| `atst.server.mcp` | MCP stdio 工具（10 项：`capabilities`/`query_capability`/`get_bars`/`get_quote`/`get_quotes`/`get_snapshot`/`get_minute_today`/`get_trades`/`get_security_count`/`get_security_list`；一键拉起 `python -m atst.server.mcp`，不需要 extra。`capabilities` 传 `capability` 可返回该能力的参数契约；复权 K 线走 query_capability 通用入口）|
 | `atst.server.serialization` | `QueryResult → JSON-safe` 统一序列化 |
 | `atst.cli` | CLI 子命令（33 项；数据命令全部经 `Client`，6 个传输/诊断命令除外，见 `runtime_commands.py`）|
 
