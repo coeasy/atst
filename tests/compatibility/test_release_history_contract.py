@@ -181,3 +181,33 @@ def test_unpublished_release_candidate_does_not_claim_stable_trove_status() -> N
 
     assert '"Development Status :: 4 - Beta"' in pyproject
     assert '"Development Status :: 5 - Production/Stable"' not in pyproject
+
+
+#: 发布正文里不该出现的「发布窗口状态」措辞。`wheels.yml` 把
+#: `docs/releases/v<version>.md` **逐字**当 GitHub Release 正文（`--notes-file`），
+#: 于是任何「待打 tag / 尚未上传 PyPI」的句子都会被永久冻结在公开页面上。
+#: v2.3.0 就踩了：文件开头写着「发布前状态：PyPI 最新仍是 2.2.0」，tag 一推，
+#: 这句已经过时的话成了 release 页面正文，而改它需要仓库写权限之外的另一把钥匙。
+_RELEASE_BODY_STATE_MARKERS = (
+    "发布前状态",
+    "待打 tag",
+    "尚未推送",
+    "尚未上传",
+    "尚未打 tag",
+)
+
+
+def test_release_note_is_free_of_publication_window_state() -> None:
+    """发布说明是**公开页面正文**，只能写发布后仍然成立的话。
+
+    状态（有没有 tag、PyPI 上是哪一版）属于 `README` / `quickstart` / 本文件之外的
+    读者入口，那里有 `_release_state()` 双向判据跟着 CHANGELOG 标题翻面；发布说明
+    本身是快照，写进去的每一句都会被冻结。
+    """
+    note = (_ROOT / "docs" / "releases" / f"v{atst.__version__}.md").read_text(encoding="utf-8")
+    offenders = [marker for marker in _RELEASE_BODY_STATE_MARKERS if marker in note]
+
+    assert offenders == [], (
+        "发布说明会被逐字冻结成 GitHub Release 正文，不能写发布窗口状态："
+        f"{offenders}（这些句子请写进 README / quickstart，那里有随 CHANGELOG 翻面的判据）"
+    )

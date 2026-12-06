@@ -1,6 +1,6 @@
 # API 参考
 
-当前 `2.3.0`（**未发布**，待打 tag）；已发布的最新版本是 `v2.2.0`（GitHub Release [`v2.2.0`](https://github.com/coeasy/atst/releases/tag/v2.2.0)，PyPI 最新 `2.2.0`，2026-11-25，由 CI 的 `PUBLIC_RELEASE` 开关控制） · [CHANGELOG](../../CHANGELOG.md) · [v1→v2 迁移指南](../migration/v2.md)
+当前 `2.3.0`（已发布）；随 `v2.3.0` 标签发布 GitHub Release [`v2.3.0`](https://github.com/coeasy/atst/releases/tag/v2.3.0)，PyPI 最新 `2.3.0`（2026-12-06，由 CI 的 `PUBLIC_RELEASE` 开关控制） · [CHANGELOG](../../CHANGELOG.md) · [v1→v2 迁移指南](../migration/v2.md)
 
 > 本页对应 `/v13/` 服务面与单一执行内核。完整 docstring 驱动文档
 > 由 `pdoc`/`mkdocstrings` 生成；此处提供稳定入口和模块索引。

@@ -1,11 +1,11 @@
 # atst 快速开始
 
-本文对应当前 `2.3.0`（**未发布**，待打 tag）；已发布的最新版本是 `v2.2.0`（GitHub Release [`v2.2.0`](https://github.com/coeasy/atst/releases/tag/v2.2.0)，PyPI 最新 `2.2.0`，2026-11-25，由 CI 的 `PUBLIC_RELEASE` 开关控制）。要求 Python 3.10 或更高版本。v1→v2 的导入与路径迁移见 [迁移指南](migration/v2.md)。
+本文对应当前 `2.3.0`（已发布）；随 `v2.3.0` 标签发布 GitHub Release [`v2.3.0`](https://github.com/coeasy/atst/releases/tag/v2.3.0)，PyPI 最新 `2.3.0`（2026-12-06，由 CI 的 `PUBLIC_RELEASE` 开关控制）。要求 Python 3.10 或更高版本。v1→v2 的导入与路径迁移见 [迁移指南](migration/v2.md)。
 
 ## 安装
 
 ```bash
-# 从 PyPI（当前线上 2.2.0；2.3.0 尚未上传）
+# 从 PyPI（当前线上 2.3.0）
 pip install atst
 pip install "atst[all]"
 
@@ -17,9 +17,9 @@ pip install ".[all]"
 pip install -e ".[dev]"
 ```
 
-> **版本口径**（2026-12-05 实测）：PyPI 上 `atst` 最新 `2.2.0`（2026-11-25），前一版本
-> `2.1.0`（2026-11-22）；仓库 `main` 已经是 `2.3.0` 但**未发布**，`pip install atst`
-> 拿不到它。零配置入口（`atst.history` 等）自 2.0.0 起已在 PyPI 包内，不需要从源码安装。
+> **版本口径**（2026-12-06 实测）：PyPI 上 `atst` 最新 `2.3.0`（2026-12-06），前一版本
+> `2.2.0`（2026-11-25）。零配置入口（`atst.history` 等）自 2.0.0 起已在 PyPI 包内，
+> 不需要从源码安装。
 > extras 名称（`[all]`、`[web]`、`[server]` …）在 PyPI 安装与源码安装下完全相同。
 
 ## 5 分钟上手
